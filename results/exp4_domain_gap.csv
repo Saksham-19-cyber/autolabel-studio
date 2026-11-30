@@ -1,4 +1,6 @@
-training_set,epochs,imgsz,val_real_images,mAP50,mAP50_95,precision,recall
-"Synthetic (Alpha, n=200)",5,320,33,0.1384,0.0922,0.1122,0.2181
-"Synthetic (Poisson, n=200)",5,320,33,0.1726,0.1037,0.1877,0.2488
-Real Baseline (n=34),5,320,33,0.4455,0.3114,0.3579,0.4426
+condition,num_synth,num_real_train,epochs,imgsz,seeds,mean_mAP50,std_mAP50,mean_mAP50_95,std_mAP50_95
+Real-only,0,25,10,320,"[42, 123, 456]",0.5995,0.0042,0.4237,0.0094
+Synthetic-Alpha,100,0,10,320,"[42, 123, 456]",0.5041,0.0068,0.3328,0.0066
+Synthetic-Poisson,100,0,10,320,"[42, 123, 456]",0.5296,0.0152,0.3469,0.0156
+Mixed (Real + Alpha),100,25,10,320,"[42, 123, 456]",0.4816,0.036,0.3375,0.0308
+Mixed (Real + Poisson),100,25,10,320,"[42, 123, 456]",0.5248,0.0189,0.3404,0.0234

@@ -1,45 +1,191 @@
 {
   "target_classes": [
-    "bowl",
-    "broccoli",
-    "orange",
     "person",
-    "umbrella",
-    "horse"
+    "car",
+    "cup",
+    "chair",
+    "bowl"
   ],
-  "source_cutouts": 12,
-  "real_train_images": 34,
-  "real_val_images": 33,
-  "results": [
+  "source_images": 32,
+  "distinct_cutouts": 109,
+  "real_train_images": 25,
+  "real_val_images": 25,
+  "clean_bg_images": 46,
+  "unlabeled_target_objects_if_unfiltered": 284,
+  "unlabeled_target_objects_in_clean_bg": 0,
+  "total_wall_clock_s": 11217.6,
+  "summary": [
     {
-      "training_set": "Synthetic (Alpha, n=200)",
-      "epochs": 5,
+      "condition": "Real-only",
+      "num_synth": 0,
+      "num_real_train": 25,
+      "epochs": 10,
       "imgsz": 320,
-      "val_real_images": 33,
-      "mAP50": 0.1384,
-      "mAP50_95": 0.0922,
-      "precision": 0.1122,
-      "recall": 0.2181
+      "seeds": [
+        42,
+        123,
+        456
+      ],
+      "mean_mAP50": 0.5995,
+      "std_mAP50": 0.0042,
+      "mean_mAP50_95": 0.4237,
+      "std_mAP50_95": 0.0094
     },
     {
-      "training_set": "Synthetic (Poisson, n=200)",
-      "epochs": 5,
+      "condition": "Synthetic-Alpha",
+      "num_synth": 100,
+      "num_real_train": 0,
+      "epochs": 10,
       "imgsz": 320,
-      "val_real_images": 33,
-      "mAP50": 0.1726,
-      "mAP50_95": 0.1037,
-      "precision": 0.1877,
-      "recall": 0.2488
+      "seeds": [
+        42,
+        123,
+        456
+      ],
+      "mean_mAP50": 0.5041,
+      "std_mAP50": 0.0068,
+      "mean_mAP50_95": 0.3328,
+      "std_mAP50_95": 0.0066
     },
     {
-      "training_set": "Real Baseline (n=34)",
-      "epochs": 5,
+      "condition": "Synthetic-Poisson",
+      "num_synth": 100,
+      "num_real_train": 0,
+      "epochs": 10,
       "imgsz": 320,
-      "val_real_images": 33,
-      "mAP50": 0.4455,
-      "mAP50_95": 0.3114,
-      "precision": 0.3579,
-      "recall": 0.4426
+      "seeds": [
+        42,
+        123,
+        456
+      ],
+      "mean_mAP50": 0.5296,
+      "std_mAP50": 0.0152,
+      "mean_mAP50_95": 0.3469,
+      "std_mAP50_95": 0.0156
+    },
+    {
+      "condition": "Mixed (Real + Alpha)",
+      "num_synth": 100,
+      "num_real_train": 25,
+      "epochs": 10,
+      "imgsz": 320,
+      "seeds": [
+        42,
+        123,
+        456
+      ],
+      "mean_mAP50": 0.4816,
+      "std_mAP50": 0.036,
+      "mean_mAP50_95": 0.3375,
+      "std_mAP50_95": 0.0308
+    },
+    {
+      "condition": "Mixed (Real + Poisson)",
+      "num_synth": 100,
+      "num_real_train": 25,
+      "epochs": 10,
+      "imgsz": 320,
+      "seeds": [
+        42,
+        123,
+        456
+      ],
+      "mean_mAP50": 0.5248,
+      "std_mAP50": 0.0189,
+      "mean_mAP50_95": 0.3404,
+      "std_mAP50_95": 0.0234
+    }
+  ],
+  "per_seed": [
+    {
+      "condition": "Real-only",
+      "seed": 42,
+      "mAP50": 0.6002,
+      "mAP50_95": 0.4209
+    },
+    {
+      "condition": "Real-only",
+      "seed": 123,
+      "mAP50": 0.6044,
+      "mAP50_95": 0.414
+    },
+    {
+      "condition": "Real-only",
+      "seed": 456,
+      "mAP50": 0.594,
+      "mAP50_95": 0.4364
+    },
+    {
+      "condition": "Synthetic-Alpha",
+      "seed": 42,
+      "mAP50": 0.4997,
+      "mAP50_95": 0.3235
+    },
+    {
+      "condition": "Synthetic-Alpha",
+      "seed": 123,
+      "mAP50": 0.5137,
+      "mAP50_95": 0.3383
+    },
+    {
+      "condition": "Synthetic-Alpha",
+      "seed": 456,
+      "mAP50": 0.4989,
+      "mAP50_95": 0.3365
+    },
+    {
+      "condition": "Synthetic-Poisson",
+      "seed": 42,
+      "mAP50": 0.5508,
+      "mAP50_95": 0.3646
+    },
+    {
+      "condition": "Synthetic-Poisson",
+      "seed": 123,
+      "mAP50": 0.5157,
+      "mAP50_95": 0.3267
+    },
+    {
+      "condition": "Synthetic-Poisson",
+      "seed": 456,
+      "mAP50": 0.5224,
+      "mAP50_95": 0.3496
+    },
+    {
+      "condition": "Mixed (Real + Alpha)",
+      "seed": 42,
+      "mAP50": 0.5302,
+      "mAP50_95": 0.381
+    },
+    {
+      "condition": "Mixed (Real + Alpha)",
+      "seed": 123,
+      "mAP50": 0.4702,
+      "mAP50_95": 0.3176
+    },
+    {
+      "condition": "Mixed (Real + Alpha)",
+      "seed": 456,
+      "mAP50": 0.4444,
+      "mAP50_95": 0.314
+    },
+    {
+      "condition": "Mixed (Real + Poisson)",
+      "seed": 42,
+      "mAP50": 0.5498,
+      "mAP50_95": 0.3719
+    },
+    {
+      "condition": "Mixed (Real + Poisson)",
+      "seed": 123,
+      "mAP50": 0.5205,
+      "mAP50_95": 0.3334
+    },
+    {
+      "condition": "Mixed (Real + Poisson)",
+      "seed": 456,
+      "mAP50": 0.5042,
+      "mAP50_95": 0.316
     }
   ]
 }

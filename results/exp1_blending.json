@@ -1,214 +1,111 @@
 {
+  "source_images": 32,
+  "distinct_cutouts": 109,
+  "cutouts_per_class": {
+    "bowl": 13,
+    "person": 74,
+    "car": 11,
+    "cup": 6,
+    "chair": 5
+  },
   "summary": {
     "alpha": {
-      "num_images": 102,
-      "total_gt_objects": 186,
-      "redetected_objects": 89,
-      "teacher_redetection_rate": 0.4785,
-      "ci_95_low": 0.3825,
-      "ci_95_high": 0.57,
-      "flagged_count": 39,
-      "flagged_fraction": 0.3824,
-      "mean_boundary_score": 38.11,
+      "blend_mode": "alpha",
+      "num_images": 100,
+      "total_gt_objects": 202,
+      "redetected_objects": 86,
+      "teacher_redetection_rate": 0.4257,
+      "ci_source_low": 0.2948,
+      "ci_source_high": 0.5784,
+      "ci_cutout_low": 0.3238,
+      "ci_cutout_high": 0.5251,
+      "ci_synth_img_low": 0.3532,
+      "ci_synth_img_high": 0.4953,
+      "flagged_count": 26,
+      "flagged_fraction": 0.26,
+      "mean_boundary_score": 33.78,
       "poisson_fallback_images": 0,
-      "cases": [
-        {
-          "blend_mode": "alpha",
-          "case": "food_bowls",
-          "prompts": "bowl, broccoli, orange",
-          "num_images": 34,
-          "total_gt_objects": 62,
-          "redetected_objects": 2,
-          "teacher_redetection_rate": 0.0323,
-          "ci_95_low": 0.0,
-          "ci_95_high": 0.0833,
-          "flagged_count": 13,
-          "flagged_fraction": 0.3824,
-          "mean_boundary_score": 42.63,
-          "poisson_fallback_images": 0
+      "per_class": {
+        "person": {
+          "distinct_cutouts": 74,
+          "placed_objects": 143,
+          "redetected": 77,
+          "teacher_redetection_rate": 0.5385
         },
-        {
-          "blend_mode": "alpha",
-          "case": "umbrella_person",
-          "prompts": "person, umbrella",
-          "num_images": 34,
-          "total_gt_objects": 65,
-          "redetected_objects": 61,
-          "teacher_redetection_rate": 0.9385,
-          "ci_95_low": 0.863,
-          "ci_95_high": 1.0,
-          "flagged_count": 16,
-          "flagged_fraction": 0.4706,
-          "mean_boundary_score": 38.51,
-          "poisson_fallback_images": 0
+        "car": {
+          "distinct_cutouts": 11,
+          "placed_objects": 26,
+          "redetected": 1,
+          "teacher_redetection_rate": null
         },
-        {
-          "blend_mode": "alpha",
-          "case": "street_bus",
-          "prompts": "horse, person",
-          "num_images": 34,
-          "total_gt_objects": 59,
-          "redetected_objects": 26,
-          "teacher_redetection_rate": 0.4407,
-          "ci_95_low": 0.3214,
-          "ci_95_high": 0.5439,
-          "flagged_count": 10,
-          "flagged_fraction": 0.2941,
-          "mean_boundary_score": 33.2,
-          "poisson_fallback_images": 0
+        "cup": {
+          "distinct_cutouts": 6,
+          "placed_objects": 9,
+          "redetected": 3,
+          "teacher_redetection_rate": null
+        },
+        "chair": {
+          "distinct_cutouts": 5,
+          "placed_objects": 4,
+          "redetected": 1,
+          "teacher_redetection_rate": null
+        },
+        "bowl": {
+          "distinct_cutouts": 13,
+          "placed_objects": 20,
+          "redetected": 4,
+          "teacher_redetection_rate": null
         }
-      ]
+      }
     },
     "poisson": {
-      "num_images": 102,
-      "total_gt_objects": 186,
-      "redetected_objects": 28,
-      "teacher_redetection_rate": 0.1505,
-      "ci_95_low": 0.0905,
-      "ci_95_high": 0.2162,
+      "blend_mode": "poisson",
+      "num_images": 100,
+      "total_gt_objects": 202,
+      "redetected_objects": 37,
+      "teacher_redetection_rate": 0.1832,
+      "ci_source_low": 0.0829,
+      "ci_source_high": 0.3022,
+      "ci_cutout_low": 0.1061,
+      "ci_cutout_high": 0.2634,
+      "ci_synth_img_low": 0.133,
+      "ci_synth_img_high": 0.2356,
       "flagged_count": 0,
       "flagged_fraction": 0.0,
-      "mean_boundary_score": 4.14,
+      "mean_boundary_score": 5.35,
       "poisson_fallback_images": 0,
-      "cases": [
-        {
-          "blend_mode": "poisson",
-          "case": "food_bowls",
-          "prompts": "bowl, broccoli, orange",
-          "num_images": 34,
-          "total_gt_objects": 62,
-          "redetected_objects": 1,
-          "teacher_redetection_rate": 0.0161,
-          "ci_95_low": 0.0,
-          "ci_95_high": 0.0536,
-          "flagged_count": 0,
-          "flagged_fraction": 0.0,
-          "mean_boundary_score": 3.93,
-          "poisson_fallback_images": 0
+      "per_class": {
+        "person": {
+          "distinct_cutouts": 74,
+          "placed_objects": 143,
+          "redetected": 35,
+          "teacher_redetection_rate": 0.2448
         },
-        {
-          "blend_mode": "poisson",
-          "case": "umbrella_person",
-          "prompts": "person, umbrella",
-          "num_images": 34,
-          "total_gt_objects": 65,
-          "redetected_objects": 25,
-          "teacher_redetection_rate": 0.3846,
-          "ci_95_low": 0.2499,
-          "ci_95_high": 0.5286,
-          "flagged_count": 0,
-          "flagged_fraction": 0.0,
-          "mean_boundary_score": 3.62,
-          "poisson_fallback_images": 0
+        "car": {
+          "distinct_cutouts": 11,
+          "placed_objects": 26,
+          "redetected": 0,
+          "teacher_redetection_rate": null
         },
-        {
-          "blend_mode": "poisson",
-          "case": "street_bus",
-          "prompts": "horse, person",
-          "num_images": 34,
-          "total_gt_objects": 59,
-          "redetected_objects": 2,
-          "teacher_redetection_rate": 0.0339,
-          "ci_95_low": 0.0,
-          "ci_95_high": 0.087,
-          "flagged_count": 0,
-          "flagged_fraction": 0.0,
-          "mean_boundary_score": 4.88,
-          "poisson_fallback_images": 0
+        "cup": {
+          "distinct_cutouts": 6,
+          "placed_objects": 9,
+          "redetected": 2,
+          "teacher_redetection_rate": null
+        },
+        "chair": {
+          "distinct_cutouts": 5,
+          "placed_objects": 4,
+          "redetected": 0,
+          "teacher_redetection_rate": null
+        },
+        "bowl": {
+          "distinct_cutouts": 13,
+          "placed_objects": 20,
+          "redetected": 0,
+          "teacher_redetection_rate": null
         }
-      ]
+      }
     }
-  },
-  "per_case": [
-    {
-      "blend_mode": "alpha",
-      "case": "food_bowls",
-      "prompts": "bowl, broccoli, orange",
-      "num_images": 34,
-      "total_gt_objects": 62,
-      "redetected_objects": 2,
-      "teacher_redetection_rate": 0.0323,
-      "ci_95_low": 0.0,
-      "ci_95_high": 0.0833,
-      "flagged_count": 13,
-      "flagged_fraction": 0.3824,
-      "mean_boundary_score": 42.63,
-      "poisson_fallback_images": 0
-    },
-    {
-      "blend_mode": "alpha",
-      "case": "umbrella_person",
-      "prompts": "person, umbrella",
-      "num_images": 34,
-      "total_gt_objects": 65,
-      "redetected_objects": 61,
-      "teacher_redetection_rate": 0.9385,
-      "ci_95_low": 0.863,
-      "ci_95_high": 1.0,
-      "flagged_count": 16,
-      "flagged_fraction": 0.4706,
-      "mean_boundary_score": 38.51,
-      "poisson_fallback_images": 0
-    },
-    {
-      "blend_mode": "alpha",
-      "case": "street_bus",
-      "prompts": "horse, person",
-      "num_images": 34,
-      "total_gt_objects": 59,
-      "redetected_objects": 26,
-      "teacher_redetection_rate": 0.4407,
-      "ci_95_low": 0.3214,
-      "ci_95_high": 0.5439,
-      "flagged_count": 10,
-      "flagged_fraction": 0.2941,
-      "mean_boundary_score": 33.2,
-      "poisson_fallback_images": 0
-    },
-    {
-      "blend_mode": "poisson",
-      "case": "food_bowls",
-      "prompts": "bowl, broccoli, orange",
-      "num_images": 34,
-      "total_gt_objects": 62,
-      "redetected_objects": 1,
-      "teacher_redetection_rate": 0.0161,
-      "ci_95_low": 0.0,
-      "ci_95_high": 0.0536,
-      "flagged_count": 0,
-      "flagged_fraction": 0.0,
-      "mean_boundary_score": 3.93,
-      "poisson_fallback_images": 0
-    },
-    {
-      "blend_mode": "poisson",
-      "case": "umbrella_person",
-      "prompts": "person, umbrella",
-      "num_images": 34,
-      "total_gt_objects": 65,
-      "redetected_objects": 25,
-      "teacher_redetection_rate": 0.3846,
-      "ci_95_low": 0.2499,
-      "ci_95_high": 0.5286,
-      "flagged_count": 0,
-      "flagged_fraction": 0.0,
-      "mean_boundary_score": 3.62,
-      "poisson_fallback_images": 0
-    },
-    {
-      "blend_mode": "poisson",
-      "case": "street_bus",
-      "prompts": "horse, person",
-      "num_images": 34,
-      "total_gt_objects": 59,
-      "redetected_objects": 2,
-      "teacher_redetection_rate": 0.0339,
-      "ci_95_low": 0.0,
-      "ci_95_high": 0.087,
-      "flagged_count": 0,
-      "flagged_fraction": 0.0,
-      "mean_boundary_score": 4.88,
-      "poisson_fallback_images": 0
-    }
-  ]
+  }
 }

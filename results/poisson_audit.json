@@ -1,0 +1,30 @@
+{
+  "normal_erode0": {
+    "total_gt": 93,
+    "redetected": 16,
+    "teacher_redetection_rate": 0.172,
+    "mean_interior_lab_shift": 78.77,
+    "std_interior_lab_shift": 30.46
+  },
+  "normal_erode2": {
+    "total_gt": 93,
+    "redetected": 14,
+    "teacher_redetection_rate": 0.1505,
+    "mean_interior_lab_shift": 80.48,
+    "std_interior_lab_shift": 29.58
+  },
+  "mixed_erode0": {
+    "total_gt": 93,
+    "redetected": 4,
+    "teacher_redetection_rate": 0.043,
+    "mean_interior_lab_shift": 85.67,
+    "std_interior_lab_shift": 30.02
+  },
+  "mixed_erode2": {
+    "total_gt": 93,
+    "redetected": 5,
+    "teacher_redetection_rate": 0.0538,
+    "mean_interior_lab_shift": 86.26,
+    "std_interior_lab_shift": 29.35
+  }
+}

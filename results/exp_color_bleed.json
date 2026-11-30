@@ -1,20 +1,20 @@
 {
-  "by_mode": {
+  "within_mode": {
     "alpha": {
-      "count": 186,
-      "mean_interior_lab_shift": 38.2,
-      "std_interior_lab_shift": 28.03,
-      "detected_mean_lab_shift": 33.37,
-      "missed_mean_lab_shift": 42.63
+      "count": 202,
+      "mean_interior_lab_shift": 36.07,
+      "std_interior_lab_shift": 25.94,
+      "detected_mean_lab_shift": 33.69,
+      "missed_mean_lab_shift": 37.84,
+      "within_mode_pearson_r": -0.0791
     },
     "poisson": {
-      "count": 186,
-      "mean_interior_lab_shift": 97.66,
-      "std_interior_lab_shift": 25.25,
-      "detected_mean_lab_shift": 97.04,
-      "missed_mean_lab_shift": 97.77
+      "count": 202,
+      "mean_interior_lab_shift": 91.83,
+      "std_interior_lab_shift": 27.01,
+      "detected_mean_lab_shift": 90.96,
+      "missed_mean_lab_shift": 92.02,
+      "within_mode_pearson_r": -0.0152
     }
-  },
-  "pooled_pearson_r_lab_shift_vs_redetect": -0.3276,
-  "total_objects": 372
+  }
 }

@@ -10,37 +10,48 @@
     "torch_version": "2.15.0+cpu",
     "ultralytics_version": "8.4.223"
   },
-  "model_load": {
-    "baseline_rss_mb": 283.6,
-    "yolo_world_load_s": 0.0,
-    "rss_after_yolo_world_mb": 283.6,
-    "fastsam_load_s": 0.0,
-    "rss_after_fastsam_mb": 283.6
+  "memory_summary": {
+    "sampling_interval_ms": 10,
+    "baseline_rss_mb": 248.5,
+    "yolo_world_load_s": 1.092,
+    "after_yolo_world_load_mb": 313.2,
+    "yolo_world_load_peak_mb": 313.2,
+    "fastsam_load_s": 0.492,
+    "after_fastsam_load_mb": 364.6,
+    "fastsam_load_peak_mb": 364.6,
+    "overall_peak_rss_mb": 1069.2,
+    "exceeds_1gb_community_cloud": true
   },
   "stages": [
     {
-      "stage": "Detect (YOLO-World)",
-      "mean_latency_s": 13.206,
-      "std_latency_s": 2.108,
-      "peak_rss_mb": 438.0
+      "stage": "Detect (Cold set_classes)",
+      "mean_latency_s": 24.279,
+      "std_latency_s": 10.641,
+      "peak_rss_mb": 1069.2
+    },
+    {
+      "stage": "Detect (Cached Prompts)",
+      "mean_latency_s": 3.435,
+      "std_latency_s": 2.076,
+      "peak_rss_mb": 1069.2
     },
     {
       "stage": "Segment (FastSAM-s)",
-      "mean_latency_s": 1.956,
-      "std_latency_s": 0.12,
-      "peak_rss_mb": 427.4
+      "mean_latency_s": 3.05,
+      "std_latency_s": 0.822,
+      "peak_rss_mb": 469.4
     },
     {
       "stage": "Synthesize (Alpha)",
-      "mean_latency_s": 0.125,
-      "std_latency_s": 0.011,
-      "peak_rss_mb": 441.1
+      "mean_latency_s": 0.209,
+      "std_latency_s": 0.112,
+      "peak_rss_mb": 237.8
     },
     {
       "stage": "Synthesize (Poisson)",
-      "mean_latency_s": 0.11,
-      "std_latency_s": 0.082,
-      "peak_rss_mb": 441.1
+      "mean_latency_s": 0.076,
+      "std_latency_s": 0.027,
+      "peak_rss_mb": 238.8
     }
   ]
 }

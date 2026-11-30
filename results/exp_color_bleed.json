@@ -1,0 +1,20 @@
+{
+  "by_mode": {
+    "alpha": {
+      "count": 186,
+      "mean_interior_lab_shift": 38.2,
+      "std_interior_lab_shift": 28.03,
+      "detected_mean_lab_shift": 33.37,
+      "missed_mean_lab_shift": 42.63
+    },
+    "poisson": {
+      "count": 186,
+      "mean_interior_lab_shift": 97.66,
+      "std_interior_lab_shift": 25.25,
+      "detected_mean_lab_shift": 97.04,
+      "missed_mean_lab_shift": 97.77
+    }
+  },
+  "pooled_pearson_r_lab_shift_vs_redetect": -0.3276,
+  "total_objects": 372
+}

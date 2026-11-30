@@ -1,0 +1,4 @@
+training_set,epochs,imgsz,val_real_images,mAP50,mAP50_95,precision,recall
+"Synthetic (Alpha, n=200)",5,320,33,0.1384,0.0922,0.1122,0.2181
+"Synthetic (Poisson, n=200)",5,320,33,0.1726,0.1037,0.1877,0.2488
+Real Baseline (n=34),5,320,33,0.4455,0.3114,0.3579,0.4426

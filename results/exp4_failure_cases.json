@@ -2,7 +2,7 @@
   "failures": [
     {
       "type": "harsh_edge_alpha",
-      "boundary_score": 75.25,
+      "boundary_score": 103.07,
       "recall": 1.0
     },
     {

@@ -1,5 +1,6 @@
 stage,mean_latency_s,std_latency_s,peak_rss_mb
-Detect (YOLO-World),13.206,2.108,438.0
-Segment (FastSAM-s),1.956,0.12,427.4
-Synthesize (Alpha),0.125,0.011,441.1
-Synthesize (Poisson),0.11,0.082,441.1
+Detect (Cold set_classes),24.279,10.641,1069.2
+Detect (Cached Prompts),3.435,2.076,1069.2
+Segment (FastSAM-s),3.05,0.822,469.4
+Synthesize (Alpha),0.209,0.112,237.8
+Synthesize (Poisson),0.076,0.027,238.8

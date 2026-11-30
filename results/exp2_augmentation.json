@@ -2,39 +2,45 @@
   "summary": {
     "low": {
       "aug_strength": "low",
-      "num_images": 30,
-      "total_gt_objects": 53,
-      "redetected_objects": 22,
-      "redetection_recall": 0.4151,
-      "mean_norm_area": 0.1699,
-      "std_norm_area": 0.1647,
-      "small_count": 8,
-      "medium_count": 20,
-      "large_count": 25
+      "num_images": 102,
+      "total_gt_objects": 200,
+      "redetected_objects": 90,
+      "teacher_redetection_rate": 0.45,
+      "ci_95_low": 0.3582,
+      "ci_95_high": 0.5419,
+      "mean_norm_area": 0.0585,
+      "std_norm_area": 0.0328,
+      "small_count": 39,
+      "medium_count": 161,
+      "large_count": 0
     },
     "medium": {
       "aug_strength": "medium",
-      "num_images": 30,
-      "total_gt_objects": 54,
-      "redetected_objects": 19,
-      "redetection_recall": 0.3519,
-      "mean_norm_area": 0.1837,
-      "std_norm_area": 0.1889,
-      "small_count": 10,
-      "medium_count": 19,
-      "large_count": 25
+      "num_images": 102,
+      "total_gt_objects": 200,
+      "redetected_objects": 85,
+      "teacher_redetection_rate": 0.425,
+      "ci_95_low": 0.3316,
+      "ci_95_high": 0.5226,
+      "mean_norm_area": 0.0636,
+      "std_norm_area": 0.0377,
+      "small_count": 39,
+      "medium_count": 150,
+      "large_count": 11
     },
     "high": {
       "aug_strength": "high",
-      "num_images": 30,
-      "total_gt_objects": 54,
-      "redetected_objects": 18,
-      "redetection_recall": 0.3333,
-      "mean_norm_area": 0.1759,
-      "std_norm_area": 0.1881,
-      "small_count": 13,
-      "medium_count": 14,
-      "large_count": 27
+      "num_images": 102,
+      "total_gt_objects": 200,
+      "redetected_objects": 80,
+      "teacher_redetection_rate": 0.4,
+      "ci_95_low": 0.3039,
+      "ci_95_high": 0.4975,
+      "mean_norm_area": 0.0686,
+      "std_norm_area": 0.0431,
+      "small_count": 41,
+      "medium_count": 128,
+      "large_count": 31
     }
   }
 }

@@ -1,4 +1,4 @@
-"""Experiment 2: Augmentation strength sweep (low / medium / high)."""
+"""Experiment 2: Augmentation strength sweep (102 imgs/level, 95% bootstrap CI)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 import matplotlib.pyplot as plt
 import numpy as np
 
-from core.metrics import compute_dataset_stats, compute_redetection_recall
+from core.metrics import bootstrap_recall_ci, compute_dataset_stats, compute_redetection_recall
 from core.synth import generate_dataset
 from experiments.common import prepare_cutouts_for_cases
 
@@ -20,9 +20,9 @@ def run_exp2(
     segmenter_model: Any | None = None,
     prepared: list[dict[str, Any]] | None = None,
     backgrounds: list[np.ndarray] | None = None,
-    images_per_case: int = 10,
+    images_per_case: int = 34,
 ) -> dict[str, Any]:
-    """Sweep low/medium/high augmentation strength and measure recall & size distribution."""
+    """Sweep low/medium/high augmentation strength (>=100 imgs/level) with 95% CIs."""
     if prepared is None or backgrounds is None or detector_model is None:
         detector_model, segmenter_model, prepared, backgrounds = prepare_cutouts_for_cases(
             detector_model, segmenter_model
@@ -42,6 +42,8 @@ def run_exp2(
         all_gt = 0
         all_matched = 0
         all_areas: list[float] = []
+        img_matched_list: list[int] = []
+        img_total_list: list[int] = []
         small_c = 0
         med_c = 0
         large_c = 0
@@ -59,7 +61,7 @@ def run_exp2(
                 objects_per_image=(1, 3),
                 max_overlap_iou=0.25,
                 max_dim=640,
-                base_seed=500 + c_idx * 50,
+                base_seed=500 + c_idx * 100,
             )
             stats = compute_dataset_stats(samples)
             recall_info = compute_redetection_recall(
@@ -74,13 +76,16 @@ def run_exp2(
             num_imgs += stats["num_images"]
             all_gt += recall_info["total_gt_objects"]
             all_matched += recall_info["redetected_objects"]
+            img_matched_list.extend(recall_info["per_image_matched"])
+            img_total_list.extend(recall_info["per_image_total"])
             sd = stats["size_distribution"]
             all_areas.extend(sd["normalized_areas"])
             small_c += sd["small_count"]
             med_c += sd["medium_count"]
             large_c += sd["large_count"]
 
-        recall = (all_matched / all_gt) if all_gt > 0 else 0.0
+        rate = (all_matched / all_gt) if all_gt > 0 else 0.0
+        ci_low, ci_high = bootstrap_recall_ci(img_matched_list, img_total_list, n_resamples=1000, seed=42)
         mean_area = float(np.mean(all_areas)) if all_areas else 0.0
         std_area = float(np.std(all_areas)) if all_areas else 0.0
         areas_by_strength[strength] = all_areas
@@ -90,7 +95,9 @@ def run_exp2(
             "num_images": num_imgs,
             "total_gt_objects": all_gt,
             "redetected_objects": all_matched,
-            "redetection_recall": round(recall, 4),
+            "teacher_redetection_rate": round(rate, 4),
+            "ci_95_low": round(ci_low, 4),
+            "ci_95_high": round(ci_high, 4),
             "mean_norm_area": round(mean_area, 4),
             "std_norm_area": round(std_area, 4),
             "small_count": small_c,
@@ -109,15 +116,26 @@ def run_exp2(
             writer.writeheader()
             writer.writerows(csv_rows)
 
-    # Plot 2-panel chart
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.2), dpi=150)
-    recalls = [summary[s]["redetection_recall"] * 100.0 for s in strengths]
-    bars = axes[0].bar(strengths, recalls, color=["#66bb6a", "#ffa726", "#ef5350"], edgecolor="black", width=0.5)
+    # Plot 2-panel chart with 95% bootstrap CIs
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.3), dpi=150)
+    rates = [summary[s]["teacher_redetection_rate"] * 100.0 for s in strengths]
+    err_low = [(summary[s]["teacher_redetection_rate"] - summary[s]["ci_95_low"]) * 100.0 for s in strengths]
+    err_high = [(summary[s]["ci_95_high"] - summary[s]["teacher_redetection_rate"]) * 100.0 for s in strengths]
+
+    bars = axes[0].bar(
+        strengths,
+        rates,
+        yerr=[err_low, err_high],
+        capsize=6,
+        color=["#66bb6a", "#ffa726", "#ef5350"],
+        edgecolor="black",
+        width=0.5,
+    )
     axes[0].set_ylim(0, 105)
-    axes[0].set_ylabel("Re-Detection Recall (%)")
-    axes[0].set_title("Re-Detection Recall vs Augmentation Strength")
-    for bar, val in zip(bars, recalls):
-        axes[0].text(bar.get_x() + bar.get_width() / 2, val + 2, f"{val:.1f}%", ha="center", fontweight="bold")
+    axes[0].set_ylabel("Teacher Re-Detection Rate (%)")
+    axes[0].set_title("Teacher Re-Detection Rate (95% Bootstrap CI)")
+    for bar, val, eh in zip(bars, rates, err_high):
+        axes[0].text(bar.get_x() + bar.get_width() / 2, val + eh + 2.5, f"{val:.1f}%", ha="center", fontweight="bold")
 
     box_data = [areas_by_strength[s] for s in strengths]
     bp = axes[1].boxplot(box_data, tick_labels=strengths, patch_artist=True)
@@ -125,7 +143,7 @@ def run_exp2(
         patch.set_facecolor(col)
         patch.set_alpha(0.75)
     axes[1].set_ylabel("Normalized Object Area (w * h)")
-    axes[1].set_title("Object-Size Distribution by Augmentation Strength")
+    axes[1].set_title("Object-Size Distribution (With Scale Cap)")
 
     fig.suptitle(
         f"Augmentation Strength Sweep ({summary['low']['num_images']} synthetic images/level)",

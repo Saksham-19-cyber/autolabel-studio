@@ -11,6 +11,9 @@ env/
 
 # Model weights & downloaded datasets
 *.pt
+!models/yolov8s-worldv2.pt
+!models/FastSAM-s.pt
+!assets/coco80_text_cache.pt
 *.pth
 *.onnx
 *.engine

@@ -15,6 +15,13 @@ BlendMode = Literal["alpha", "poisson"]
 AugStrength = Literal["low", "medium", "high"]
 
 AUG_PRESETS: dict[str, dict[str, float | tuple[float, float]]] = {
+    "none": {
+        "scale_range": (1.0, 1.0),
+        "rot_range": (0.0, 0.0),
+        "flip_prob": 0.0,
+        "color_match": 0.0,
+        "brightness_jitter": 0.0,
+    },
     "low": {
         "scale_range": (0.85, 1.15),
         "rot_range": (-10.0, 10.0),
@@ -47,6 +54,10 @@ class Cutout:
     crop_mask: np.ndarray  # uint8 0/255
     class_id: int
     class_name: str
+    is_fallback_mask: bool = False
+    source_bbox_xyxy: tuple[float, float, float, float] | None = None
+    source_image_id: str = ""
+    cutout_id: int = -1
 
 
 @dataclass
@@ -62,6 +73,9 @@ class PlacedObject:
     boundary_score: float
     interior_lab_shift: float = 0.0
     poisson_fallback: bool = False
+    is_fallback_mask: bool = False
+    source_image_id: str = ""
+    cutout_id: int = -1
 
 
 @dataclass
@@ -81,21 +95,16 @@ def extract_cutouts(
     detections: list[Detection],
     masks: list[np.ndarray],
     min_mask_pixels: int = 32,
+    fallback_flags: list[bool] | None = None,
+    source_image_id: str = "",
+    start_cutout_id: int = 0,
 ) -> list[Cutout]:
-    """Extract tight RGB+mask cutouts for each detected object.
-
-    Args:
-        image_rgb: Source HxWx3 uint8 RGB image.
-        detections: List of ``Detection`` instances.
-        masks: List of binary HxW masks aligned with ``detections``.
-        min_mask_pixels: Minimum foreground pixel count to keep a cutout.
-
-    Returns:
-        List of ``Cutout`` objects.
-    """
+    """Extract tight RGB+mask cutouts for each detected object."""
     h, w = image_rgb.shape[:2]
     cutouts: list[Cutout] = []
-    for det, mask in zip(detections, masks):
+    flags = fallback_flags if fallback_flags is not None else [False] * len(detections)
+    next_id = start_cutout_id
+    for det, mask, is_fb in zip(detections, masks, flags):
         if mask is None or mask.shape[:2] != (h, w):
             continue
         bin_mask = (mask > 0).astype(np.uint8) * 255
@@ -115,8 +124,13 @@ def extract_cutouts(
                 crop_mask=bin_mask[y1:y2, x1:x2].copy(),
                 class_id=det.class_id,
                 class_name=det.class_name,
+                is_fallback_mask=bool(is_fb),
+                source_bbox_xyxy=(float(x1), float(y1), float(x2), float(y2)),
+                source_image_id=source_image_id,
+                cutout_id=next_id,
             )
         )
+        next_id += 1
     return cutouts
 
 
@@ -152,6 +166,7 @@ def _transform_cutout(
     max_w: int,
     max_h: int,
     max_area_frac: float = 0.08,
+    max_dim_frac: float = 0.45,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Apply flip, scale, and rotation to a cutout RGB + mask pair."""
     rgb = cutout.crop_rgb
@@ -163,8 +178,8 @@ def _transform_cutout(
 
     h, w = rgb.shape[:2]
     # Clamp scale so transformed cutout fits within target canvas bounds and realistic area cap
-    max_scale_w = (max_w * 0.45) / max(1, w)
-    max_scale_h = (max_h * 0.45) / max(1, h)
+    max_scale_w = (max_w * max_dim_frac) / max(1, w)
+    max_scale_h = (max_h * max_dim_frac) / max(1, h)
     eff_scale = max(0.15, min(scale, max_scale_w, max_scale_h))
 
     canvas_area = max(1.0, float(max_w * max_h))
@@ -302,6 +317,7 @@ def generate_synthetic_image(
     max_overlap_iou: float = 0.25,
     max_dim: int = 640,
     seed: int | None = None,
+    cap_scale: bool = True,
 ) -> SyntheticSample:
     """Generate one synthetic image by compositing augmented cutouts onto a background.
 
@@ -345,7 +361,14 @@ def generate_synthetic_image(
         flip_h = bool(rng.random() < float(preset["flip_prob"]))
 
         fg_rgb, fg_mask = _transform_cutout(
-            cutout, scale=scale, angle_deg=angle, flip_h=flip_h, max_w=cw, max_h=ch
+            cutout,
+            scale=scale,
+            angle_deg=angle,
+            flip_h=flip_h,
+            max_w=cw,
+            max_h=ch,
+            max_area_frac=0.08 if cap_scale else 0.95,
+            max_dim_frac=0.45 if cap_scale else 0.96,
         )
         sh, sw = fg_mask.shape[:2]
         if sh >= ch or sw >= cw or int(np.count_nonzero(fg_mask)) < 24:
@@ -427,6 +450,9 @@ def generate_synthetic_image(
                     boundary_score=b_score,
                     interior_lab_shift=lab_shift,
                     poisson_fallback=used_fallback,
+                    is_fallback_mask=cutout.is_fallback_mask,
+                    source_image_id=cutout.source_image_id,
+                    cutout_id=cutout.cutout_id,
                 )
             )
             placed = True
@@ -457,6 +483,7 @@ def generate_dataset(
     max_dim: int = 640,
     base_seed: int = 42,
     progress_callback: callable | None = None,
+    cap_scale: bool = True,
 ) -> list[SyntheticSample]:
     """Generate ``num_images`` synthetic samples across a pool of backgrounds."""
     if not backgrounds:
@@ -477,6 +504,7 @@ def generate_dataset(
             max_overlap_iou=max_overlap_iou,
             max_dim=max_dim,
             seed=base_seed + idx,
+            cap_scale=cap_scale,
         )
         samples.append(sample)
         if progress_callback is not None:

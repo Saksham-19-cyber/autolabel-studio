@@ -116,6 +116,38 @@ def bootstrap_recall_ci(
     return (low, high)
 
 
+def cluster_bootstrap_ci(
+    records: list[dict[str, Any]],
+    group_key: str,
+    n_resamples: int = 1000,
+    seed: int = 42,
+) -> tuple[float, float]:
+    """Compute 95% cluster-bootstrap CI by resampling clusters (e.g. source_image_id or cutout_id)."""
+    if not records:
+        return (0.0, 0.0)
+    groups: dict[Any, list[int]] = {}
+    for idx, r in enumerate(records):
+        key = r.get(group_key, idx)
+        groups.setdefault(key, []).append(1 if r["redetected"] else 0)
+
+    group_keys = list(groups.keys())
+    n_g = len(group_keys)
+    if n_g == 0:
+        return (0.0, 0.0)
+
+    matched_arr = np.array([sum(groups[k]) for k in group_keys], dtype=np.float64)
+    total_arr = np.array([len(groups[k]) for k in group_keys], dtype=np.float64)
+
+    rng = np.random.default_rng(seed)
+    boot_vals = np.empty(n_resamples, dtype=np.float64)
+    for b in range(n_resamples):
+        idx = rng.integers(0, n_g, size=n_g)
+        tot = total_arr[idx].sum()
+        boot_vals[b] = (matched_arr[idx].sum() / tot) if tot > 0 else 0.0
+
+    return (float(np.percentile(boot_vals, 2.5)), float(np.percentile(boot_vals, 97.5)))
+
+
 def compute_redetection_recall(
     samples: list[SyntheticSample],
     detector_model: Any,
@@ -190,6 +222,9 @@ def compute_redetection_recall(
                     "interior_lab_shift": float(gt.interior_lab_shift),
                     "boundary_score": float(gt.boundary_score),
                     "norm_area": float(gt.yolo_box[2] * gt.yolo_box[3]),
+                    "is_fallback_mask": bool(gt.is_fallback_mask),
+                    "source_image_id": gt.source_image_id,
+                    "cutout_id": gt.cutout_id,
                 }
             )
 

@@ -79,28 +79,20 @@ def _fallback_box_mask(h: int, w: int, box_xyxy: tuple[float, float, float, floa
     return mask
 
 
-def segment_boxes(
+def segment_boxes_with_flags(
     model: Any,
     image_rgb: np.ndarray,
     detections: list[Detection],
     imgsz: int = 640,
-) -> list[np.ndarray]:
-    """Convert each detected bounding box into a binary pixel mask using FastSAM.
-
-    Runs FastSAM once on the image with box prompts (or matches candidate masks by
-    highest IoU with each detection box), clipping each mask to its box neighborhood.
-
-    Args:
-        model: Loaded ``FastSAM`` model.
-        image_rgb: Input HxWx3 uint8 RGB image.
-        detections: List of ``Detection`` objects.
-        imgsz: Inference size for FastSAM.
+) -> tuple[list[np.ndarray], list[bool]]:
+    """Convert each detected bounding box into a binary mask and report fallback usage.
 
     Returns:
-        List of uint8 binary masks (values 0 or 255), one per detection.
+        Tuple of ``(masks, is_fallback_flags)`` where ``True`` means the elliptical
+        fallback mask was used instead of a FastSAM mask.
     """
     if not detections:
-        return []
+        return [], []
 
     h, w = image_rgb.shape[:2]
     image_bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
@@ -128,6 +120,7 @@ def segment_boxes(
         candidate_masks = []
 
     output_masks: list[np.ndarray] = []
+    is_fallback: list[bool] = []
     for det in detections:
         best_mask: np.ndarray | None = None
         best_iou = 0.05  # minimum overlap to accept a candidate mask
@@ -141,11 +134,24 @@ def segment_boxes(
             clipped = _clip_mask_to_box(best_mask, det.bbox_xyxy)
             if np.count_nonzero(clipped) > 0:
                 output_masks.append(clipped)
+                is_fallback.append(False)
                 continue
 
         output_masks.append(_fallback_box_mask(h, w, det.bbox_xyxy))
+        is_fallback.append(True)
 
-    return output_masks
+    return output_masks, is_fallback
+
+
+def segment_boxes(
+    model: Any,
+    image_rgb: np.ndarray,
+    detections: list[Detection],
+    imgsz: int = 640,
+) -> list[np.ndarray]:
+    """Convert each detected bounding box into a binary pixel mask using FastSAM."""
+    masks, _ = segment_boxes_with_flags(model, image_rgb, detections, imgsz=imgsz)
+    return masks
 
 
 def mask_to_polygons(

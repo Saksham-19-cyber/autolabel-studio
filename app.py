@@ -12,11 +12,23 @@ import streamlit as st
 from PIL import Image
 
 from core.demo_data import get_background_pool, list_demo_images, load_rgb_image
-from core.detector import detect_objects, draw_detections, ensure_classes, load_detector, parse_prompts
+from core.detector import (
+    DEFAULT_DETECTOR_WEIGHTS,
+    DEFAULT_TEXT_CACHE_PATH,
+    detect_objects,
+    draw_detections,
+    ensure_classes,
+    get_memory_headroom_mb,
+    load_detector,
+    load_text_cache,
+    parse_prompts,
+)
 from core.export import export_dataset_zip
 from core.metrics import compute_dataset_stats, compute_redetection_recall
-from core.segmenter import load_segmenter, segment_boxes
+from core.segmenter import DEFAULT_SEGMENTER_WEIGHTS, load_segmenter, segment_boxes
 from core.synth import extract_cutouts, generate_dataset
+
+CUSTOM_MODE_MIN_HEADROOM_MB = 900.0
 
 st.set_page_config(
     page_title="AutoLabel Studio",
@@ -27,19 +39,25 @@ st.set_page_config(
 
 @st.cache_resource(show_spinner="Loading YOLO-World (yolov8s-worldv2) on CPU...")
 def get_detector() -> Any:
-    return load_detector("yolov8s-worldv2.pt")
+    return load_detector(DEFAULT_DETECTOR_WEIGHTS)
+
+
+@st.cache_resource(show_spinner="Loading precomputed COCO-80 text cache...")
+def get_text_cache() -> tuple[list[str], Any]:
+    return load_text_cache(DEFAULT_TEXT_CACHE_PATH)
 
 
 @st.cache_resource(show_spinner="Encoding text prompts for YOLO-World...")
-def get_detector_for_prompts(prompts_tuple: tuple[str, ...]) -> Any:
+def get_detector_for_prompts(prompts_tuple: tuple[str, ...], use_fast_cache: bool = True) -> Any:
     model = get_detector()
-    ensure_classes(model, list(prompts_tuple))
+    tc = get_text_cache() if use_fast_cache else None
+    ensure_classes(model, list(prompts_tuple), text_cache=tc)
     return model
 
 
 @st.cache_resource(show_spinner="Loading FastSAM-s on CPU...")
 def get_segmenter() -> Any:
-    return load_segmenter("FastSAM-s.pt")
+    return load_segmenter(DEFAULT_SEGMENTER_WEIGHTS)
 
 
 @st.cache_data(show_spinner="Downloading/loading demo images (COCO128)...")
@@ -64,6 +82,7 @@ def _init_session_state() -> None:
         "detections": [],
         "masks": [],
         "prompts": [],
+        "use_fast_cache": True,
         "cutouts": [],
         "synthetic_samples": [],
         "quality_stats": None,
@@ -129,11 +148,45 @@ def main() -> None:
                     except Exception as exc:
                         st.error(f"Could not decode uploaded image: {exc}")
 
-            prompt_text = st.text_input(
-                "Object Prompts (comma-separated)",
-                value="person, bowl, banana, cup, dog, bicycle",
-                help="Enter any object classes you want YOLO-World to detect.",
+            prompt_mode = st.radio(
+                "Prompt Mode",
+                options=[
+                    "Fast Mode (80 COCO classes, no CLIP)",
+                    "Custom Mode (Free-text via live CLIP)",
+                ],
+                index=0,
+                help="Fast Mode uses precomputed COCO-80 embeddings to stay lightweight in cloud containers.",
             )
+            use_fast_mode = prompt_mode.startswith("Fast Mode")
+
+            selected_prompts: list[str] = []
+            custom_blocked_reason: str | None = None
+            if use_fast_mode:
+                try:
+                    coco_classes, _ = get_text_cache()
+                    selected_prompts = st.multiselect(
+                        "Select Object Classes",
+                        options=coco_classes,
+                        default=["person", "bowl", "broccoli", "orange", "cup", "chair"],
+                    )
+                except Exception as exc:
+                    st.error(f"Could not load precomputed text cache: {exc}")
+            else:
+                headroom_mb = get_memory_headroom_mb()
+                if headroom_mb < CUSTOM_MODE_MIN_HEADROOM_MB:
+                    custom_blocked_reason = (
+                        f"Custom Mode (live CLIP) requires ~{CUSTOM_MODE_MIN_HEADROOM_MB:.0f} MB free RAM, "
+                        f"but only {headroom_mb:.0f} MB is available in this container. "
+                        "Use Fast Mode here, or run locally / on Hugging Face Spaces (16 GB RAM)."
+                    )
+                    st.warning(custom_blocked_reason)
+                prompt_text = st.text_input(
+                    "Object Prompts (comma-separated)",
+                    value="person, bowl, banana, cup, dog, bicycle",
+                    help="Enter any object classes you want YOLO-World to detect.",
+                    disabled=custom_blocked_reason is not None,
+                )
+
             conf_threshold = st.slider(
                 "Confidence Threshold",
                 min_value=0.05,
@@ -142,58 +195,95 @@ def main() -> None:
                 step=0.05,
             )
 
-            run_btn = st.button("Run Auto-Label", type="primary", width="stretch")
+            run_btn = st.button(
+                "Run Auto-Label",
+                type="primary",
+                width="stretch",
+                disabled=custom_blocked_reason is not None,
+            )
 
         with col_right:
             if run_btn:
                 if source_rgb is None:
                     st.error("Please select a demo image or upload a valid image first.")
                 else:
-                    try:
-                        prompts = parse_prompts(prompt_text)
-                    except ValueError as err:
-                        st.error(str(err))
-                        prompts = []
+                    prompts: list[str] = []
+                    if use_fast_mode:
+                        if not selected_prompts:
+                            st.error("Please select at least one class from the Fast Mode list.")
+                        else:
+                            prompts = list(selected_prompts)
+                    else:
+                        try:
+                            prompts = parse_prompts(prompt_text)
+                        except ValueError as err:
+                            st.error(str(err))
 
                     if prompts:
                         progress = st.progress(0, text="Running YOLO-World detection...")
-                        detector = get_detector_for_prompts(tuple(prompts))
-                        resized_rgb, detections = detect_objects(
-                            detector,
-                            source_rgb,
-                            prompts=prompts,
-                            conf_threshold=conf_threshold,
-                            max_dim=640,
-                        )
-                        progress.progress(50, text="Running FastSAM-s segmentation...")
-
-                        if not detections:
-                            progress.empty()
-                            st.session_state["source_rgb"] = resized_rgb
-                            st.session_state["detections"] = []
-                            st.session_state["masks"] = []
-                            st.session_state["cutouts"] = []
-                            st.session_state["prompts"] = prompts
-                            st.warning(
-                                "No objects detected for the given prompts and confidence threshold. "
-                                "Try lowering the confidence slider or broadening your prompts."
+                        try:
+                            tc = get_text_cache() if use_fast_mode else None
+                            detector = get_detector_for_prompts(tuple(prompts), use_fast_cache=use_fast_mode)
+                            resized_rgb, detections = detect_objects(
+                                detector,
+                                source_rgb,
+                                prompts=prompts,
+                                conf_threshold=conf_threshold,
+                                max_dim=640,
+                                text_cache=tc,
                             )
-                        else:
-                            segmenter = get_segmenter()
-                            masks = segment_boxes(segmenter, resized_rgb, detections, imgsz=640)
-                            cutouts = extract_cutouts(resized_rgb, detections, masks)
-                            progress.progress(100, text="Done!")
+                        except ModuleNotFoundError as exc:
                             progress.empty()
+                            st.error(
+                                f"Missing dependency ({exc.name}) required for Custom Mode. "
+                                "Switch to Fast Mode or install all packages from requirements.txt."
+                            )
+                            detections = []
+                            resized_rgb = source_rgb
+                        except MemoryError:
+                            progress.empty()
+                            st.error("Out of memory during detection. Switch to Fast Mode or reduce image count.")
+                            detections = []
+                            resized_rgb = source_rgb
+                        except Exception as exc:
+                            progress.empty()
+                            st.error(f"Detection failed: {exc}")
+                            detections = []
+                            resized_rgb = source_rgb
+                        else:
+                            progress.progress(50, text="Running FastSAM-s segmentation...")
+                            if not detections:
+                                progress.empty()
+                                st.session_state["source_rgb"] = resized_rgb
+                                st.session_state["detections"] = []
+                                st.session_state["masks"] = []
+                                st.session_state["cutouts"] = []
+                                st.session_state["prompts"] = prompts
+                                st.session_state["use_fast_cache"] = use_fast_mode
+                                st.warning(
+                                    "No objects detected for the given prompts and confidence threshold. "
+                                    "Try lowering the confidence slider or broadening your prompts."
+                                )
+                            else:
+                                try:
+                                    segmenter = get_segmenter()
+                                    masks = segment_boxes(segmenter, resized_rgb, detections, imgsz=640)
+                                    cutouts = extract_cutouts(resized_rgb, detections, masks)
+                                    progress.progress(100, text="Done!")
+                                    progress.empty()
 
-                            st.session_state["source_rgb"] = resized_rgb
-                            st.session_state["detections"] = detections
-                            st.session_state["masks"] = masks
-                            st.session_state["cutouts"] = cutouts
-                            st.session_state["prompts"] = prompts
-                            # Clear stale synthetic results when new source labels are created
-                            st.session_state["synthetic_samples"] = []
-                            st.session_state["quality_stats"] = None
-                            st.session_state["redetection_report"] = None
+                                    st.session_state["source_rgb"] = resized_rgb
+                                    st.session_state["detections"] = detections
+                                    st.session_state["masks"] = masks
+                                    st.session_state["cutouts"] = cutouts
+                                    st.session_state["prompts"] = prompts
+                                    st.session_state["use_fast_cache"] = use_fast_mode
+                                    st.session_state["synthetic_samples"] = []
+                                    st.session_state["quality_stats"] = None
+                                    st.session_state["redetection_report"] = None
+                                except Exception as exc:
+                                    progress.empty()
+                                    st.error(f"Segmentation failed: {exc}")
 
             if st.session_state["source_rgb"] is not None and st.session_state["detections"]:
                 overlay = draw_detections(
@@ -398,23 +488,27 @@ def main() -> None:
                 "diagnostic, not a realism measure, since the labels came from the same model."
             )
             if st.button("Compute Teacher Re-Detection Rate", type="primary"):
-                detector = get_detector_for_prompts(tuple(st.session_state["prompts"]))
-                pbar = st.progress(0, text="Evaluating teacher re-detection rate...")
+                try:
+                    use_fc = bool(st.session_state.get("use_fast_cache", True))
+                    detector = get_detector_for_prompts(tuple(st.session_state["prompts"]), use_fast_cache=use_fc)
+                    pbar = st.progress(0, text="Evaluating teacher re-detection rate...")
 
-                def _on_eval(done: int, total: int) -> None:
-                    pbar.progress(int(done * 100 / total), text=f"Evaluated {done}/{total} images...")
+                    def _on_eval(done: int, total: int) -> None:
+                        pbar.progress(int(done * 100 / total), text=f"Evaluated {done}/{total} images...")
 
-                report = compute_redetection_recall(
-                    samples=samples,
-                    detector_model=detector,
-                    prompts=st.session_state["prompts"],
-                    conf_threshold=0.25,
-                    iou_threshold=0.30,
-                    max_dim=640,
-                    progress_callback=_on_eval,
-                )
-                pbar.empty()
-                st.session_state["redetection_report"] = report
+                    report = compute_redetection_recall(
+                        samples=samples,
+                        detector_model=detector,
+                        prompts=st.session_state["prompts"],
+                        conf_threshold=0.25,
+                        iou_threshold=0.30,
+                        max_dim=640,
+                        progress_callback=_on_eval,
+                    )
+                    pbar.empty()
+                    st.session_state["redetection_report"] = report
+                except Exception as exc:
+                    st.error(f"Teacher re-detection check failed: {exc}")
 
             report = st.session_state["redetection_report"]
             if report is not None:

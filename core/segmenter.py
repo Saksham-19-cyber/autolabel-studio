@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -9,20 +10,17 @@ import numpy as np
 
 from core.detector import Detection
 
+DEFAULT_SEGMENTER_WEIGHTS = "models/FastSAM-s.pt"
 
-def load_segmenter(weights: str = "FastSAM-s.pt") -> Any:
-    """Load the FastSAM segmentation model on CPU (auto-downloads weights if needed).
 
-    Args:
-        weights: Model weight name or path. Defaults to ``FastSAM-s.pt``.
-
-    Returns:
-        Initialized ``FastSAM`` model instance.
-    """
+def load_segmenter(weights: str = DEFAULT_SEGMENTER_WEIGHTS) -> Any:
+    """Load the FastSAM segmentation model on CPU from local weights path."""
     from ultralytics import FastSAM
 
-    model = FastSAM(weights)
-    return model
+    w_path = Path(weights)
+    if not w_path.exists() and w_path.name == "FastSAM-s.pt" and Path("FastSAM-s.pt").exists():
+        w_path = Path("FastSAM-s.pt")
+    return FastSAM(str(w_path))
 
 
 def _box_mask_iou(box_xyxy: tuple[float, float, float, float], mask: np.ndarray) -> float:

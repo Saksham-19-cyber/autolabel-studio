@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
+import psutil
+
+DEFAULT_DETECTOR_WEIGHTS = "models/yolov8s-worldv2.pt"
+DEFAULT_TEXT_CACHE_PATH = "assets/coco80_text_cache.pt"
 
 
 @dataclass
@@ -89,31 +94,99 @@ def resize_max_dim(image_rgb: np.ndarray, max_dim: int = 640) -> np.ndarray:
     return cv2.resize(image_rgb, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
-def load_detector(weights: str = "yolov8s-worldv2.pt") -> Any:
-    """Load the YOLO-World model on CPU (auto-downloads weights if needed).
-
-    Args:
-        weights: Model weight name or path. Defaults to ``yolov8s-worldv2.pt``.
-
-    Returns:
-        Initialized ``YOLOWorld`` model instance.
-    """
+def load_detector(weights: str = DEFAULT_DETECTOR_WEIGHTS) -> Any:
+    """Load the YOLO-World model on CPU from local weights path."""
     from ultralytics import YOLOWorld
 
-    model = YOLOWorld(weights)
-    return model
+    w_path = Path(weights)
+    if not w_path.exists() and w_path.name == "yolov8s-worldv2.pt" and Path("yolov8s-worldv2.pt").exists():
+        w_path = Path("yolov8s-worldv2.pt")
+    return YOLOWorld(str(w_path))
 
 
-def ensure_classes(model: Any, prompts: list[str]) -> bool:
-    """Call ``model.set_classes(prompts)`` only when the prompt tuple changes.
+def load_text_cache(cache_path: str | Path = DEFAULT_TEXT_CACHE_PATH) -> tuple[list[str], Any]:
+    """Load precomputed COCO-80 text embeddings without importing CLIP."""
+    import torch
 
-    Returns:
-        ``True`` if ``set_classes`` was executed, ``False`` if the cached prompt
-        embeddings on ``model`` were reused.
+    p = Path(cache_path)
+    if not p.exists():
+        raise FileNotFoundError(f"Text embedding cache not found at {p}. Run scripts/build_text_cache.py.")
+    payload = torch.load(str(p), map_location="cpu", weights_only=True)
+    return list(payload["classes"]), payload["txt_feats"]
+
+
+def get_memory_headroom_mb() -> float:
+    """Return estimated available RAM headroom (MB), respecting Linux cgroup limits."""
+    import os
+
+    avail_mb = psutil.virtual_memory().available / (1024.0 * 1024.0)
+    rss_mb = psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
+
+    for cgroup_file in (
+        Path("/sys/fs/cgroup/memory.max"),
+        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+    ):
+        if cgroup_file.exists():
+            try:
+                raw = cgroup_file.read_text(encoding="utf-8").strip()
+                if raw.isdigit():
+                    limit_mb = int(raw) / (1024.0 * 1024.0)
+                    # Ignore kernel sentinel values (> 1 TB)
+                    if 64.0 < limit_mb < 1_048_576.0:
+                        avail_mb = min(avail_mb, max(0.0, limit_mb - rss_mb))
+            except OSError:
+                pass
+    return float(avail_mb)
+
+
+def set_cached_classes(
+    model: Any,
+    selected_classes: list[str],
+    cache_classes: list[str],
+    cache_feats: Any,
+) -> None:
+    """Set YOLO-World class embeddings from precomputed cache without loading CLIP."""
+    name_to_idx = {name.lower(): idx for idx, name in enumerate(cache_classes)}
+    indices = []
+    for cls_name in selected_classes:
+        key = cls_name.strip().lower()
+        if key not in name_to_idx:
+            raise ValueError(f"Class '{cls_name}' is not in the cached COCO-80 vocabulary.")
+        indices.append(name_to_idx[key])
+
+    param = next(model.model.parameters(), None)
+    target_dtype = param.dtype if param is not None else cache_feats.dtype
+    target_device = param.device if param is not None else "cpu"
+
+    selected_feats = cache_feats[:, indices, :].to(device=target_device, dtype=target_dtype).clone()
+    model.model.txt_feats = selected_feats
+    model.model.model[-1].nc = len(selected_classes)
+    model.model.names = list(selected_classes)
+    model.predictor = None
+
+
+def ensure_classes(
+    model: Any,
+    prompts: list[str],
+    text_cache: tuple[list[str], Any] | None = None,
+) -> bool:
+    """Set YOLO-World classes only when the prompt tuple changes.
+
+    Uses ``text_cache`` (no CLIP import) when all prompts are present in the cache.
+    Returns ``True`` if class embeddings were updated, ``False`` if reused.
     """
     prompts_tuple = tuple(prompts)
     if getattr(model, "_autolabel_prompts", None) == prompts_tuple:
         return False
+
+    if text_cache is not None:
+        cache_classes, cache_feats = text_cache
+        cache_set = {c.lower() for c in cache_classes}
+        if all(p.strip().lower() in cache_set for p in prompts_tuple):
+            set_cached_classes(model, list(prompts_tuple), cache_classes, cache_feats)
+            model._autolabel_prompts = prompts_tuple
+            return True
+
     model.set_classes(list(prompts_tuple))
     model._autolabel_prompts = prompts_tuple
     return True
@@ -125,6 +198,7 @@ def detect_objects(
     prompts: list[str],
     conf_threshold: float = 0.25,
     max_dim: int = 640,
+    text_cache: tuple[list[str], Any] | None = None,
 ) -> tuple[np.ndarray, list[Detection]]:
     """Run open-vocabulary detection on an RGB image.
 
@@ -134,6 +208,7 @@ def detect_objects(
         prompts: List of class prompt strings.
         conf_threshold: Minimum confidence score in [0, 1].
         max_dim: Maximum image dimension for inference.
+        text_cache: Optional ``(classes, txt_feats)`` tuple for CLIP-free FAST MODE.
 
     Returns:
         Tuple of ``(resized_rgb, detections)``.
@@ -145,7 +220,7 @@ def detect_objects(
     # Ultralytics expects BGR numpy arrays or PIL/RGB; passing BGR avoids channel confusion
     image_bgr = cv2.cvtColor(resized_rgb, cv2.COLOR_RGB2BGR)
 
-    ensure_classes(model, prompts)
+    ensure_classes(model, prompts, text_cache=text_cache)
     results = model.predict(
         source=image_bgr,
         conf=float(conf_threshold),

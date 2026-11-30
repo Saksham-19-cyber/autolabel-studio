@@ -90,6 +90,32 @@ def compute_dataset_stats(
     }
 
 
+def bootstrap_recall_ci(
+    per_image_matched: list[int],
+    per_image_total: list[int],
+    n_resamples: int = 1000,
+    seed: int = 42,
+) -> tuple[float, float]:
+    """Compute 95% bootstrap confidence interval (per-image resampling) for recall."""
+    n = len(per_image_total)
+    if n == 0 or sum(per_image_total) == 0:
+        return (0.0, 0.0)
+
+    rng = np.random.default_rng(seed)
+    matched_arr = np.asarray(per_image_matched, dtype=np.float64)
+    total_arr = np.asarray(per_image_total, dtype=np.float64)
+    boot_vals = np.empty(n_resamples, dtype=np.float64)
+
+    for b in range(n_resamples):
+        idx = rng.integers(0, n, size=n)
+        tot = total_arr[idx].sum()
+        boot_vals[b] = (matched_arr[idx].sum() / tot) if tot > 0 else 0.0
+
+    low = float(np.percentile(boot_vals, 2.5))
+    high = float(np.percentile(boot_vals, 97.5))
+    return (low, high)
+
+
 def compute_redetection_recall(
     samples: list[SyntheticSample],
     detector_model: Any,
@@ -99,33 +125,27 @@ def compute_redetection_recall(
     max_dim: int = 640,
     progress_callback: callable | None = None,
 ) -> dict[str, Any]:
-    """Run the open-vocabulary detector on synthetic images to measure realism.
+    """Run the teacher detector on synthetic images as a self-consistency diagnostic.
 
     Computes the fraction of pasted ground-truth objects that are re-detected
-    with matching class label and IoU >= ``iou_threshold`` (greedy 1-to-1 matching).
-
-    Args:
-        samples: Synthetic images with ground-truth ``PlacedObject`` annotations.
-        detector_model: Loaded ``YOLOWorld`` model.
-        prompts: Class prompts used during generation.
-        conf_threshold: Detector confidence threshold.
-        iou_threshold: Minimum IoU to count a pasted object as re-detected.
-        max_dim: Maximum inference dimension.
-        progress_callback: Optional ``(done, total)`` callback.
-
-    Returns:
-        Dictionary with overall recall, per-class recall, and counts.
+    by YOLO-World with matching class label and IoU >= ``iou_threshold`` (greedy 1-to-1).
+    Includes 95% per-image bootstrap CIs and per-object LAB shift records.
     """
     total_gt = 0
     matched_gt = 0
     per_class_total: Counter[str] = Counter()
     per_class_matched: Counter[str] = Counter()
     per_image_recall: list[float] = []
+    per_image_matched: list[int] = []
+    per_image_total: list[int] = []
+    per_object_records: list[dict[str, Any]] = []
 
     for idx, sample in enumerate(samples):
         gt_objs = sample.annotations
         if not gt_objs:
             per_image_recall.append(0.0)
+            per_image_matched.append(0)
+            per_image_total.append(0)
             if progress_callback is not None:
                 progress_callback(idx + 1, len(samples))
             continue
@@ -156,13 +176,26 @@ def compute_redetection_recall(
                     best_iou = iou
                     best_pred_idx = p_idx
 
-            if best_pred_idx >= 0:
+            is_matched = best_pred_idx >= 0
+            if is_matched:
                 used_preds.add(best_pred_idx)
                 matched_gt += 1
                 img_matched += 1
                 per_class_matched[gt.class_name] += 1
 
+            per_object_records.append(
+                {
+                    "class_name": gt.class_name,
+                    "redetected": is_matched,
+                    "interior_lab_shift": float(gt.interior_lab_shift),
+                    "boundary_score": float(gt.boundary_score),
+                    "norm_area": float(gt.yolo_box[2] * gt.yolo_box[3]),
+                }
+            )
+
         per_image_recall.append(img_matched / len(gt_objs))
+        per_image_matched.append(img_matched)
+        per_image_total.append(len(gt_objs))
         if progress_callback is not None:
             progress_callback(idx + 1, len(samples))
 
@@ -170,13 +203,20 @@ def compute_redetection_recall(
         cls_name: (per_class_matched[cls_name] / count if count > 0 else 0.0)
         for cls_name, count in per_class_total.items()
     }
+    ci_low, ci_high = bootstrap_recall_ci(per_image_matched, per_image_total, n_resamples=1000)
 
     return {
         "total_gt_objects": total_gt,
         "redetected_objects": matched_gt,
         "redetection_recall": (matched_gt / total_gt) if total_gt > 0 else 0.0,
+        "ci_95_low": ci_low,
+        "ci_95_high": ci_high,
         "per_class_recall": per_class_recall,
+        "per_class_total": dict(per_class_total),
         "per_image_recall": per_image_recall,
+        "per_image_matched": per_image_matched,
+        "per_image_total": per_image_total,
+        "per_object_records": per_object_records,
         "iou_threshold": iou_threshold,
         "conf_threshold": conf_threshold,
     }

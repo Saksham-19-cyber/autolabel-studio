@@ -1,4 +1,4 @@
-﻿"""AutoLabel Studio: Open-vocabulary detection, FastSAM segmentation, and synthetic dataset generation."""
+"""AutoLabel Studio: Open-vocabulary detection, FastSAM segmentation, and synthetic dataset generation."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import streamlit as st
 from PIL import Image
 
 from core.demo_data import get_background_pool, list_demo_images, load_rgb_image
-from core.detector import detect_objects, draw_detections, load_detector, parse_prompts
+from core.detector import detect_objects, draw_detections, ensure_classes, load_detector, parse_prompts
 from core.export import export_dataset_zip
 from core.metrics import compute_dataset_stats, compute_redetection_recall
 from core.segmenter import load_segmenter, segment_boxes
@@ -28,6 +28,13 @@ st.set_page_config(
 @st.cache_resource(show_spinner="Loading YOLO-World (yolov8s-worldv2) on CPU...")
 def get_detector() -> Any:
     return load_detector("yolov8s-worldv2.pt")
+
+
+@st.cache_resource(show_spinner="Encoding text prompts for YOLO-World...")
+def get_detector_for_prompts(prompts_tuple: tuple[str, ...]) -> Any:
+    model = get_detector()
+    ensure_classes(model, list(prompts_tuple))
+    return model
 
 
 @st.cache_resource(show_spinner="Loading FastSAM-s on CPU...")
@@ -150,7 +157,7 @@ def main() -> None:
 
                     if prompts:
                         progress = st.progress(0, text="Running YOLO-World detection...")
-                        detector = get_detector()
+                        detector = get_detector_for_prompts(tuple(prompts))
                         resized_rgb, detections = detect_objects(
                             detector,
                             source_rgb,
@@ -384,14 +391,15 @@ def main() -> None:
                         )
 
             st.divider()
-            st.markdown("**Realism Metric: Re-Detection Recall**")
+            st.markdown("**Diagnostic: Teacher Re-Detection Rate**")
             st.caption(
-                "Runs YOLO-World on the generated synthetic images and measures what fraction of pasted "
-                "objects are re-detected with the correct class (IoU >= 0.30)."
+                "Runs the teacher detector (YOLO-World) on the generated synthetic images and reports "
+                "the fraction of pasted objects re-detected (IoU >= 0.30). Note: this is a self-consistency "
+                "diagnostic, not a realism measure, since the labels came from the same model."
             )
-            if st.button("Compute Re-Detection Recall", type="primary"):
-                detector = get_detector()
-                pbar = st.progress(0, text="Evaluating re-detection recall...")
+            if st.button("Compute Teacher Re-Detection Rate", type="primary"):
+                detector = get_detector_for_prompts(tuple(st.session_state["prompts"]))
+                pbar = st.progress(0, text="Evaluating teacher re-detection rate...")
 
                 def _on_eval(done: int, total: int) -> None:
                     pbar.progress(int(done * 100 / total), text=f"Evaluated {done}/{total} images...")
@@ -411,14 +419,17 @@ def main() -> None:
             report = st.session_state["redetection_report"]
             if report is not None:
                 st.metric(
-                    "Overall Re-Detection Recall",
+                    "Teacher Re-Detection Rate",
                     f"{report['redetection_recall'] * 100:.1f}%",
-                    help=f"{report['redetected_objects']} / {report['total_gt_objects']} pasted objects re-detected",
+                    help=(
+                        f"{report['redetected_objects']} / {report['total_gt_objects']} pasted objects "
+                        f"re-detected (95% CI: {report['ci_95_low']*100:.1f}%–{report['ci_95_high']*100:.1f}%)"
+                    ),
                 )
                 if report["per_class_recall"]:
                     df_rec = pd.DataFrame(
                         [
-                            {"Class": k, "Re-Detection Recall": round(v, 3)}
+                            {"Class": k, "Teacher Re-Detection Rate": round(v, 3)}
                             for k, v in report["per_class_recall"].items()
                         ]
                     )

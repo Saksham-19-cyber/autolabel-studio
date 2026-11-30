@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 import yaml
 
-from core.detector import parse_prompts, resize_max_dim
+from core.detector import ensure_classes, parse_prompts, resize_max_dim
 from core.export import build_coco_dict, export_dataset_zip
-from core.metrics import compute_dataset_stats
+from core.metrics import bootstrap_recall_ci, compute_dataset_stats
 from core.segmenter import bbox_to_yolo, mask_to_bbox, mask_to_polygons
 from core.synth import Cutout, compute_box_iou, generate_synthetic_image
 
@@ -184,3 +184,34 @@ def test_prompts_and_resize_and_metrics() -> None:
     stats = compute_dataset_stats([s])
     assert stats["num_images"] == 1
     assert stats["total_objects"] == 1
+
+
+def test_ensure_classes_caching_and_bootstrap_ci_and_scale_cap() -> None:
+    """Verify set_classes caching, bootstrap 95% CI, and realistic placement area cap."""
+
+    class DummyModel:
+        def __init__(self) -> None:
+            self.calls: list[list[str]] = []
+
+        def set_classes(self, prompts: list[str]) -> None:
+            self.calls.append(list(prompts))
+
+    m = DummyModel()
+    assert ensure_classes(m, ["bowl", "orange"]) is True
+    assert ensure_classes(m, ["bowl", "orange"]) is False
+    assert ensure_classes(m, ["person", "umbrella"]) is True
+    assert len(m.calls) == 2
+
+    low, high = bootstrap_recall_ci([1, 0, 1, 1, 0, 1], [2, 2, 2, 2, 2, 2], n_resamples=500, seed=42)
+    assert 0.0 <= low <= high <= 1.0
+
+    # Oversized cutout (300x300 on 400x400 canvas) must be capped by max_area_frac=0.08
+    big_rgb = np.full((300, 300, 3), 200, dtype=np.uint8)
+    big_mask = np.full((300, 300), 255, dtype=np.uint8)
+    big_cutout = Cutout(crop_rgb=big_rgb, crop_mask=big_mask, class_id=0, class_name="big")
+    bg = np.full((400, 400, 3), 40, dtype=np.uint8)
+    s = generate_synthetic_image([big_cutout], bg, blend_mode="alpha", objects_per_image=(1, 1), seed=9)
+    assert len(s.annotations) == 1
+    _, _, bw, bh = s.annotations[0].yolo_box
+    assert bw * bh <= 0.12
+    assert s.annotations[0].interior_lab_shift >= 0.0

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use AutoLabel Studio in your work, please cite it using the metadata below."
+title: "AutoLabel Studio"
+type: software
+authors:
+  - alias: "Saksham-19-cyber"
+repository-code: "https://github.com/Saksham-19-cyber/autolabel-studio"
+url: "https://autolabel-studio-h6fdrrswgoczaxjfh8eamo.streamlit.app/"
+license: AGPL-3.0
+keywords:
+  - object-detection
+  - instance-segmentation
+  - synthetic-data
+  - yolo-world
+  - fastsam
+  - streamlit

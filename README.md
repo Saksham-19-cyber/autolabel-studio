@@ -59,7 +59,7 @@ All equations below match the exact implementation in `core/` and the installed 
 | $x_i \in \mathbb{R}^d$ | Image-region feature vector at spatial location $i$ |
 | $w_j \in \mathbb{R}^d$ | Text embedding for class $j$ ($d = 512$ in `assets/coco80_text_cache.pt`) |
 | $T \in \mathbb{R}^{1 \times 80 \times 512}$ | Precomputed COCO-80 text embedding tensor (`float32`) |
-| $S = [s_1, \dots, s_k]$ | Selected class index list ($k = \|S\|$) |
+| $S = [s_1, \dots, s_k]$ | Selected class index list ($k = \lvert S \rvert$) |
 | $M \in \{0, 255\}^{H \times W}$ | Binary segmentation mask (`uint8`) |
 | $\Omega \subset \mathbb{R}^2$ | Foreground paste region; $\partial \Omega$ is its boundary |
 | $f, f^*, g$ | Blended output, destination background `dst`, and source foreground `src` |
@@ -70,19 +70,23 @@ All equations below match the exact implementation in `core/` and the installed 
 
 In Ultralytics `WorldDetect` (`BNContrastiveHead.forward`), the similarity score $s_{ij}$ between spatial feature $x_i$ and class embedding $w_j$ is:
 
-$$s_{ij} = \exp(\gamma) \cdot \left(\frac{w_j}{\|w_j\|_2}\right)^\top \mathrm{BN}(x_i) + b$$
+$$
+s_{ij} = \exp(\gamma) \cdot \left(\frac{w_j}{\lVert w_j \rVert_2}\right)^\top \mathrm{BN}(x_i) + b
+$$
 
-where $\gamma$ is `logit_scale` and $b$ is `bias`. In **Fast Mode** (`set_cached_classes` in `core/detector.py`), selecting $k$ classes $S$ from the precomputed matrix $T \in \mathbb{R}^{1 \times 80 \times 512}$ sets:
+where $\gamma$ is `logit_scale` and $b$ is `bias`. In **Fast Mode** (`set_cached_classes` in `core/detector.py`), selecting $k$ classes $S$ from the precomputed matrix $T \in \mathbb{R}^{1 \times 80 \times 512}$ sets the model's `txt_feats` ($\mathbf{F}_{\text{txt}}$), `nc` ($n_c$), and `names` without importing or loading CLIP:
 
-$$\text{txt\_feats} = T[:, S, :] \in \mathbb{R}^{1 \times k \times 512}, \quad \text{nc} = k, \quad \text{names} = S$$
-
-without importing or loading CLIP.
+$$
+\mathbf{F}_{\text{txt}} = T[:, S, :] \in \mathbb{R}^{1 \times k \times 512}, \quad n_c = k
+$$
 
 ### 3.2 Box-Prompted Segmentation (`Segment` / `core/segmenter.py`)
 
 Ultralytics `Segment.forward` computes $K$ prototype masks $P \in \mathbb{R}^{K \times h_p \times w_p}$ (`self.proto(x[0])`) and per-instance coefficients $c_m \in \mathbb{R}^K$, yielding candidate masks $\sigma(c_m^\top P)$ thresholded at $0.5$. In `segment_boxes_with_flags` (`core/segmenter.py`), for each detection box $B = (x_1, y_1, x_2, y_2)$, we select the candidate mask $M^*$ maximizing box-mask IoU above $0.05$:
 
-$$M^* = \arg\max_{M \in \mathcal{M},\; \mathrm{IoU}(B, M) > 0.05} \mathrm{IoU}(B, M)$$
+$$
+M^* = \arg\max_{M \in \mathcal{M},\; \mathrm{IoU}(B, M) > 0.05} \mathrm{IoU}(B, M)
+$$
 
 and clip $M^*$ to $B$ padded by $4\text{ px}$ (`_clip_mask_to_box`). If no candidate exceeds $0.05$ (or clipping leaves $0$ foreground pixels), `_fallback_box_mask` draws a filled axis-aligned ellipse inscribed in $B$.
 
@@ -90,9 +94,13 @@ and clip $M^*$ to $B$ padded by $4\text{ px}$ (`_clip_mask_to_box`). If no candi
 
 Given cutout $(w, h)$, canvas $(W, H)$, `max_dim_frac = 0.45`, and `max_area_frac = 0.08`:
 
-$$s_1 = \max\!\left(0.15,\; \min\!\left(s,\; \frac{0.45\,W}{w},\; \frac{0.45\,H}{h}\right)\right)$$
+$$
+s_1 = \max\!\left(0.15,\; \min\!\left(s,\; \frac{0.45\,W}{w},\; \frac{0.45\,H}{h}\right)\right)
+$$
 
-$$s_{\text{eff}} = \begin{cases} \max\!\left(0.10,\; s_1 \sqrt{\frac{0.08\,WH}{w h s_1^2}}\right) & \text{if } \frac{w h s_1^2}{WH} > 0.08, \\ s_1 & \text{otherwise.} \end{cases}$$
+$$
+s_{\text{eff}} = \begin{cases} \max\!\left(0.10,\; s_1 \sqrt{\frac{0.08\,WH}{w h s_1^2}}\right) & \text{if } \frac{w h s_1^2}{WH} > 0.08, \\ s_1 & \text{otherwise.} \end{cases}
+$$
 
 Augmentation presets (`AUG_PRESETS` in `core/synth.py`):
 - `none`: scale $(1.0, 1.0)$, rotation $0^\circ$, flip prob $0.0$, color match $0.0$, brightness jitter $0.0$
@@ -104,19 +112,27 @@ Augmentation presets (`AUG_PRESETS` in `core/synth.py`):
 
 Let $\bar{\mu}_{\text{fg}} \in \mathbb{R}^3$ be the mean LAB vector over foreground pixels and $\bar{\mu}_{\text{bg}} \in \mathbb{R}^3$ be the mean LAB vector over the target background patch, with match strength $\lambda$ and jitter $\delta_L \sim U(-j, j) \cdot 255$:
 
-$$\Delta = \lambda\,(\bar{\mu}_{\text{bg}} - \bar{\mu}_{\text{fg}}), \qquad L' = \mathrm{clip}(L + \Delta_L + \delta_L, 0, 255)$$
+$$
+\Delta = \lambda\,(\bar{\mu}_{\text{bg}} - \bar{\mu}_{\text{fg}}), \qquad L' = \mathrm{clip}(L + \Delta_L + \delta_L, 0, 255)
+$$
 
-$$a' = \mathrm{clip}(a + 0.4\,\Delta_a, 0, 255), \qquad b' = \mathrm{clip}(b + 0.4\,\Delta_b, 0, 255)$$
+$$
+a' = \mathrm{clip}(a + 0.4\,\Delta_a, 0, 255), \qquad b' = \mathrm{clip}(b + 0.4\,\Delta_b, 0, 255)
+$$
 
 ### 3.5 Alpha & Poisson Blending (`_alpha_composite` & `generate_synthetic_image` in `core/synth.py`)
 
 **Alpha blending** (`_alpha_composite`):
 
-$$I = \alpha \odot T + (1 - \alpha) \odot B, \qquad \alpha = G_{5\times 5, \sigma_x=1.0}\!\left(\frac{M}{255}\right)$$
+$$
+I = \alpha \odot T + (1 - \alpha) \odot B, \qquad \alpha = G_{5\times 5, \sigma_x=1.0}\!\left(\frac{M}{255}\right)
+$$
 
 **Poisson blending** (`cv2.seamlessClone`):
 
-$$\min_{f} \iint_{\Omega} |\nabla f - \mathbf{v}|^2 \, dx\,dy \quad \text{subject to} \quad f|_{\partial \Omega} = f^*|_{\partial \Omega}$$
+$$
+\min_{f} \iint_{\Omega} |\nabla f - \mathbf{v}|^2 \, dx\,dy \quad \text{subject to} \quad f|_{\partial \Omega} = f^*|_{\partial \Omega}
+$$
 
 equivalent to $\Delta f = \nabla \cdot \mathbf{v}$ in $\Omega$. For `NORMAL_CLONE`, $\mathbf{v} = \nabla g$; for `MIXED_CLONE`, $\mathbf{v}(p) = \arg\max_{\mathbf{u} \in \{\nabla f^*(p), \nabla g(p)\}} |\mathbf{u}|$. Because the Dirichlet boundary condition $f|_{\partial \Omega} = f^*|_{\partial \Omega}$ anchors the perimeter to the destination background, pasting onto a mismatched background shifts interior DC color/luminance toward $f^*$—an explanation consistent with our same-background control ($9.79 \pm 14.13$ LAB shift vs. $91.83 \pm 27.01$ on mismatched backgrounds), not a proven mechanism.
 
@@ -125,7 +141,7 @@ equivalent to $\Delta f = \nabla \cdot \mathbf{v}$ in $\Omega$. For `NORMAL_CLON
 - **Overlap constraint** (`compute_box_iou`): $\mathrm{IoU}(A, B) = \frac{|A \cap B|}{|A \cup B|} \le \tau_{\text{iou}}$ (`max_overlap_iou = 0.25`).
 - **Teacher re-detection rate** (`compute_redetection_recall`): fraction of placed objects greedily matched 1-to-1 with a prediction of the same class having $\mathrm{IoU} \ge 0.30$ at `conf_threshold = 0.25`. This is a **self-consistency diagnostic**, not a realism measure, because the labels came from the same detector.
 - **Interior LAB shift** (`_compute_interior_lab_shift`): mean per-pixel L2 distance in LAB between $T$ and $I$ over $M$ eroded with a $3\times 3$ kernel for $2$ iterations.
-- **Boundary / edge-jump score** (`_compute_boundary_score`): $\|\bar{I}_{\text{inner}} - \bar{I}_{\text{outer}}\|_2$ in RGB between the $2$-iteration eroded inner rim and $2$-iteration dilated outer rim ($3\times 3$ kernel).
+- **Boundary / edge-jump score** (`_compute_boundary_score`): $\lVert \bar{I}_{\text{inner}} - \bar{I}_{\text{outer}} \rVert_2$ in RGB between the $2$-iteration eroded inner rim and $2$-iteration dilated outer rim ($3\times 3$ kernel).
 - **Cluster bootstrap CI** (`cluster_bootstrap_ci`): resample clusters (`source_image_id` or `cutout_id`) with replacement $B = 1000$ times, taking the $2.5$th and $97.5$th percentiles. Unlike per-synthetic-image resampling (which treats reused cutouts as independent), cluster resampling accounts for within-source and within-cutout correlation.
 - **mAP@50 and mAP@50-95** (Ultralytics evaluator): $\mathrm{AP}$ is the area under the precision-recall curve at a given IoU threshold; $\mathrm{mAP@50\text{-}95}$ averages $\mathrm{AP}$ over IoU thresholds $0.50:0.05:0.95$.
 

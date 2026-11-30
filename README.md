@@ -22,7 +22,7 @@ For niche objects or rapid prototypes, you often have only a small set of refere
 
 AutoLabel Studio closes the loop from **text prompt** to **ready-to-train synthetic dataset** using zero-shot foundation models and classical computer vision—running on **CPU within 8 GB RAM**, with no API keys or paid accounts:
 
-1. **Detect**: Open-vocabulary detection with **YOLO-World** (`yolov8s-worldv2`) locates objects from any comma-separated text prompt.
+1. **Detect**: **YOLO-World** (`yolov8s-worldv2`) locates objects using either **Fast Mode** (default: precomputed COCO-80 class embeddings in `assets/coco80_text_cache.pt`, no CLIP import) or **Custom Mode** (live CLIP free-text prompts, memory-gated).
 2. **Segment**: Box-prompted **FastSAM-s** turns each detected box into a pixel-accurate foreground mask.
 3. **Synthesize**: Segmented cutouts are augmented (scale, rotation, horizontal flip, LAB color/brightness matching) and composited onto varied backgrounds using either **feathered alpha blending** or **Poisson blending** (`cv2.seamlessClone`), enforcing a configurable maximum overlap IoU.
 4. **Diagnose & Export**: A built-in Quality Report checks class balance, object-size distribution, pairwise IoU, boundary-artifact flags, and **teacher re-detection rate** (a self-consistency diagnostic running YOLO-World back over the synthetic images), then exports a single ZIP with `images/`, `labels/` (YOLO `.txt`), `annotations.json` (COCO polygons), and `data.yaml`.
@@ -31,8 +31,8 @@ AutoLabel Studio closes the loop from **text prompt** to **ready-to-train synthe
 
 ```mermaid
 flowchart LR
-    A["Input Image + Text Prompts"] --> B["YOLO-World (yolov8s-worldv2)"]
-    B -->|"Bounding Boxes"| C["FastSAM-s (Box-Prompted)"]
+    A["Input Image + Prompts (Fast Mode / Custom Mode)"] --> B["YOLO-World (models/yolov8s-worldv2.pt)"]
+    B -->|"Bounding Boxes"| C["FastSAM-s (models/FastSAM-s.pt)"]
     C -->|"Pixel Masks"| D["Cutout Extractor"]
     D -->|"Scale, Rotate, Flip, LAB Match"| E["Compositor (Alpha / Poisson)"]
     F["Background Pool (COCO128 / Custom)"] --> E
@@ -42,36 +42,20 @@ flowchart LR
 
 ---
 
-## 3. The Build: Design Decisions & Debugging History
+## 3. The Build: Debugging History
 
-### Key Design Choices
-- **CPU-first model selection (`yolov8s-worldv2` + `FastSAM-s`)**: Smallest Ultralytics variants supporting open-vocabulary prompting and instance masks on an 8 GB RAM CPU machine.
-- **640px max-dimension cap**: Inputs and backgrounds are resized to at most 640px on the longest side (`cv2.INTER_AREA`) before inference and synthesis.
-- **Model & prompt caching (`@st.cache_resource`)**: Both models and encoded CLIP prompt embeddings are cached across Streamlit interactions.
-- **Headless OpenCV (`opencv-python-headless`)**: Avoids X11/GTK dependencies in container deployments.
+### "Works Locally, Crashes in the Cloud"
+1. **`ModuleNotFoundError: No module named 'clip'` on Streamlit Cloud**: Ultralytics lazily imports a CLIP fork inside `model.set_classes()` and tries to `pip install` it at runtime, which fails in read-only/restricted cloud venvs.  
+   **Fix**: Pinned `git+https://github.com/ultralytics/CLIP.git@7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40`, `ftfy==6.3.1`, and `regex==2024.11.6` explicitly in [requirements.txt](requirements.txt), added `libgl1` and `libglib2.0-0` to [packages.txt](packages.txt), set Python `3.12` via [runtime.txt](runtime.txt), and added a clean-venv smoke test ([scripts/smoke_test.sh](scripts/smoke_test.sh)) in GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+2. **The ~1 GB Memory Problem & FAST MODE Cache Fix**: Even with `clip` installed, live `set_classes()` loads CLIP ViT-B/32 into memory and spikes peak RSS to **`1,069.2 MB` (`1.04 GB`)**—exceeding typical ~1 GB free-tier container limits.  
+   **Fix**: Built [scripts/build_text_cache.py](scripts/build_text_cache.py) to precompute the 80 COCO class embeddings into `assets/coco80_text_cache.pt` (`163 KB`). **Fast Mode** (the default) populates `model.model.txt_feats`, `nc`, and `names` directly from this cache without importing or loading CLIP (`clip_imported=False`), cutting peak RSS to **`545.2 MB`** (10 ms `psutil` sampler, fresh process, after one warm detection). **Custom Mode** (live CLIP) is gated by `get_memory_headroom_mb()` and disables itself with a clear message in low-RAM containers.
+3. **Committed Checkpoints (`models/`)**: To prevent runtime model-download failures or timeouts in cloud containers, `models/yolov8s-worldv2.pt` (`24.7 MB`) and `models/FastSAM-s.pt` (`22.7 MB`) are committed directly in the repo (unmodified Ultralytics AGPL-3.0 checkpoints from [Ultralytics assets v8.4.0](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8s-worldv2.pt), without Git LFS or CLIP weights).
 
-### Four Debugging Stories from This Build
-
-1. **`cv2.seamlessClone` crashes on boundary-touching masks**  
-   Poisson blending (`cv2.NORMAL_CLONE`) threw OpenCV assertion errors whenever a rotated mask touched the 1-pixel patch border or approached canvas edges.  
-   **Fix**: Added a 4-pixel zero border (`cv2.copyMakeBorder`) around every transformed cutout/mask, clamped placement coordinates, and added a `try/except cv2.error` fallback to feathered alpha blending.
-
-2. **Re-encoding CLIP text prompts on every image (`24.279s` → `3.435s`)**  
-   Calling `model.set_classes(prompts)` inside `detect_objects()` re-ran CLIP ViT-B/32 text encoding on every frame, pushing CPU detection latency to **24.279s ± 10.641s** per image (and **1,069.2 MB** peak RSS on cold start).  
-   **Fix**: Added `ensure_classes()` in [core/detector.py](core/detector.py) and `@st.cache_resource` keyed on the prompt tuple in [app.py](app.py) so `set_classes()` runs once per distinct prompt set. Cached-prompt detection dropped to **3.435s ± 2.076s** per image (**7.1× faster**).
-
-3. **Oversized synthetic cutouts (~46%–50% Large objects before scale cap)**  
-   With only a 75% canvas-dimension cap, COCO128 cutouts produced a mean normalized area of **0.170–0.184** (`46%–50%` in `Large >= 0.12`).  
-   **Fix**: Capped placement in [core/synth.py](core/synth.py) (`max_area_frac=0.08`, max dimension `45%` of canvas), bringing mean normalized area down to **0.0322–0.0388** (`0%–3.1%` in `Large`).
-
-4. **Auditing Poisson's ~92–98 LAB interior color shift (no code bug—inherent to `seamlessClone`)**  
-   Because Poisson blending showed a mean interior LAB shift of **91.83** (vs. **36.07** for Alpha), we audited `seamlessClone` across 4 variants on 45 images (`93` objects/variant) and inspected 20 side-by-side crops ([docs/assets/poisson_debug.png](docs/assets/poisson_debug.png)):
-   - `NORMAL_CLONE` (0px erode): `17.20%` teacher rate, `78.77 ± 30.46` LAB shift
-   - `NORMAL_CLONE` (2px erode): `15.05%` teacher rate, `80.48 ± 29.58` LAB shift
-   - `MIXED_CLONE` (0px erode): `4.30%` teacher rate, `85.67 ± 30.02` LAB shift
-   - `MIXED_CLONE` (2px erode): `5.38%` teacher rate, `86.26 ± 29.35` LAB shift
-   - **Same-background control** (pasting back in place on the original photo with `NORMAL_CLONE`): **`9.79 ± 14.13`** LAB shift.  
-   Visual inspection confirmed `seamlessClone` has no dtype/border/center bug: Dirichlet boundary conditions force the object's interior color to shift toward mismatched, high-contrast backgrounds (e.g., turning green broccoli magenta on a red bus). `NORMAL_CLONE` was retained as strictly better than `MIXED_CLONE`.
+### Additional Build & Audit Stories
+4. **`cv2.seamlessClone` border & dtype hardening**: Added a 4-pixel zero border (`cv2.copyMakeBorder`) around transformed cutouts/masks, clamped placement coordinates, and added an alpha fallback on `cv2.error`.
+5. **Re-encoding CLIP prompts per frame (`24.279s` → `3.435s`)**: Added `ensure_classes()` in [core/detector.py](core/detector.py) and `@st.cache_resource` prompt caching in [app.py](app.py) (**7.1× speedup** in Custom Mode).
+6. **Oversized synthetic cutouts (`0.170–0.184` → `0.0322–0.0388` mean norm. area)**: Capped placement in [core/synth.py](core/synth.py) (`max_area_frac=0.08`, max dimension `45%` of canvas).
+7. **Auditing Poisson's ~92 LAB interior color shift**: Audited `NORMAL_CLONE` (`17.20%`, `78.77 ± 30.46` LAB shift) vs. `MIXED_CLONE` (`4.30%`, `85.67 ± 30.02`) vs. 2px mask erosion (`15.05%`, `80.48 ± 29.58`) across 45 images, plus a same-background control (`9.79 ± 14.13` LAB shift) and 20 side-by-side crops ([docs/assets/poisson_debug.png](docs/assets/poisson_debug.png)). `seamlessClone` has no code bug; Dirichlet boundary conditions shift interior colors toward mismatched backgrounds.
 
 ![Poisson Debug Crops](docs/assets/poisson_debug.png)
 
@@ -79,7 +63,7 @@ flowchart LR
 
 ## 4. What the Diagnostic Ladder Showed
 
-Before interpreting any synthetic-data metrics, we ran an 8-rung diagnostic ladder across **`32` COCO128 source images (`109` distinct cutouts)** for classes `["person", "car", "cup", "chair", "bowl"]` and `100` synthetic images per synthetic rung (`207` placed objects), sweeping confidence thresholds `0.05`, `0.10`, and `0.25` (where `0.25` matches the box-generation threshold).
+We ran an 8-rung diagnostic ladder across **`32` COCO128 source images (`109` distinct cutouts)** for `["person", "car", "cup", "chair", "bowl"]` and `100` synthetic images per synthetic rung (`207` placed objects), sweeping `conf = 0.05, 0.10, 0.25`. Note that rungs `(a)` and `(b)` at `conf = 0.25` are **partly circular**, because the ground-truth boxes came from the same detector at `conf = 0.25`.
 
 **Mask Breakdown**: `103 / 109` (`94.50%`) cutouts used FastSAM masks; **`6 / 109` (`5.50%`)** used the elliptical fallback.
 
@@ -94,14 +78,13 @@ Before interpreting any synthetic-data metrics, we ran an 8-rung diagnostic ladd
 | **(d) Diff BG + aug (medium)** (`100` imgs, `207` objs) | **43.00%** (`30.41%–57.92%`) | **37.68%** (`27.06%–50.85%`) | **31.88%** (`22.51%–43.41%`) |
 | **(e) Diff BG + aug + Poisson** (`100` imgs, `207` objs) | **19.32%** (`11.24%–27.71%`) | **16.43%** (`9.78%–23.90%`) | **13.04%** (`6.62%–20.10%`) |
 
-At `conf = 0.25`, **FastSAM-mask cutouts** (`196` placed objs) vs. **elliptical-fallback cutouts** (`11` placed objs):
-- `(c)` FastSAM `39.29%` vs. Ellipse `18.18%` | `(c3)` FastSAM `54.08%` vs. Ellipse `0.00%` | `(d)` FastSAM `33.67%` vs. Ellipse `0.00%` | `(e)` FastSAM `13.78%` vs. Ellipse `0.00%`.
+At `conf = 0.25`, FastSAM-mask cutouts (`196` placed) vs. elliptical-fallback cutouts (`11` placed): `(c)` `39.29%` vs. `18.18%` | `(c3)` `54.08%` vs. `0.00%` | `(d)` `33.67%` vs. `0.00%` | `(e)` `13.78%` vs. `0.00%`.
 
 ![Diagnostic Ladder](docs/assets/exp_diagnostic_ladder.png)
 
 **Plain-English Reading**:
-- **Where the drop occurs**: Moving from `(b) 98.17%` to `(b2) 84.40%` (same background, capped scale) causes a **13.8 percentage point** drop from downscaling alone. Moving from `(b2) 84.40%` to `(c) 38.16%` (different cluttered COCO background) causes a **46.2 percentage point** drop—while `(c2) 37.20%` (different background at *original* scale) is virtually identical to `(c)`. On a plain gray background `(c3)`, the rate recovers to **`51.21%`**.
-- **Attribution**: The dominant driver of the teacher re-detection drop is **background context mismatch and cluttered background distraction**, not object scale and not geometric augmentation (since `(c) 38.16%` and `(d) 31.88%` overlap within their 95% CIs).
+- Moving from `(b) 98.17%` to `(b2) 84.40%` (same background, capped scale) gives a `13.8` percentage point drop. Moving from `(b2) 84.40%` to `(c) 38.16%` (different COCO background) gives a `46.2` percentage point drop, while `(c2) 37.20%` (different background at original scale) is nearly identical to `(c)`. On a plain gray background `(c3)`, the rate is `51.21%`.
+- **Attribution**: The main drop is **consistent with background clutter or context**. Because the gray-background rung `(c3)` differs from COCO backgrounds in several ways at once (texture, clutter, color statistics, semantic context), **clutter and context are not separated** by this ladder.
 
 ---
 
@@ -109,7 +92,7 @@ At `conf = 0.25`, **FastSAM-mask cutouts** (`196` placed objs) vs. **elliptical-
 
 All experiments below use the **`32`-source-image / `109`-cutout pool** (`person`: 74, `bowl`: 13, `car`: 11, `cup`: 6, `chair`: 5) and **`46` clean COCO128 backgrounds** containing zero target-class objects. Per-class percentages are omitted for classes with `< 20` distinct cutouts.
 
-> **Why we report three bootstrap CIs**: Objects cut from the same source photo share lighting, pose, and crop artifacts, and synthetic images reuse the same `109` cutouts. Resampling *synthetic images* treats reused cutouts as independent and produces artificially narrow CIs; resampling *source images* (`32` clusters) or *cutouts* (`109` clusters) reflects the true effective sample size.
+> **Why we report three bootstrap CIs**: Objects from the same source photo share lighting/pose, and synthetic images reuse the same `109` cutouts. Resampling synthetic images treats reused cutouts as independent; resampling source images (`32` clusters) or cutouts (`109` clusters) reflects the true effective sample size.
 
 ### Experiment 1: Alpha vs. Poisson Blending (100 synthetic images/mode, 202 objects/mode)
 
@@ -118,13 +101,11 @@ All experiments below use the **`32`-source-image / `109`-cutout pool** (`person
 | **Alpha** | **42.57%** (`86/202`) | `29.48%–57.84%` | `32.38%–52.51%` | `35.32%–49.53%` | 26 / 100 (`26.0%`) | 33.78 |
 | **Poisson** | **18.32%** (`37/202`) | `8.29%–30.22%` | `10.61%–26.34%` | `13.30%–23.56%` | 0 / 100 (`0.0%`) | **5.35** |
 
-- `person` (`74` distinct cutouts, `143` placed): Alpha **`53.85%`** (`77/143`) vs. Poisson **`24.48%`** (`35/143`). Other classes (`< 20` distinct cutouts): `car` (`1/26` vs `0/26`), `bowl` (`4/20` vs `0/20`), `cup` (`3/9` vs `2/9`), `chair` (`1/4` vs `0/4`).
+- `person` (`74` distinct cutouts, `143` placed): Alpha **`53.85%`** (`77/143`) vs. Poisson **`24.48%`** (`35/143`).
 
 ![Alpha vs Poisson Blending](docs/assets/exp1_blending_comparison.png)
 
 ### Within-Mode Color-Bleed Analysis
-
-Earlier we reported a pooled correlation (*r* = `-0.3276`) across Alpha and Poisson combined—**that pooled correlation was confounded by blend mode**. Analyzing **within each blend mode separately** (`202` objects per mode):
 
 | Blend Mode | Mean Interior LAB Shift (std) | Detected Mean Shift | Missed Mean Shift | Within-Mode Pearson *r* |
 | :--- | :---: | :---: | :---: | :---: |
@@ -133,7 +114,7 @@ Earlier we reported a pooled correlation (*r* = `-0.3276`) across Alpha and Pois
 
 ![Within-Mode Color-Bleed Analysis](docs/assets/exp_color_bleed.png)
 
-**Interpretation**: Within-mode data shows **near-zero linear correlation** between per-object interior LAB shift and teacher re-detection (`r = -0.0791` in Alpha, `r = -0.0152` in Poisson). While Poisson produces a much larger average LAB shift (`91.83` vs `36.07`), variation in LAB shift *within* either mode does not predict which objects YOLO-World re-detects.
+**Interpretation**: Within-mode correlation between per-object interior LAB shift and teacher re-detection is near zero (`r = -0.0791` in Alpha, `r = -0.0152` in Poisson).
 
 ---
 
@@ -147,7 +128,7 @@ Earlier we reported a pooled correlation (*r* = `-0.3276`) across Alpha and Pois
 
 ![Augmentation Strength Sweep](docs/assets/exp2_aug_sweep.png)
 
-**Interpretation**: Source-image 95% CIs overlap across all three levels (`33.08%–54.55%`, `30.97%–51.52%`, `22.89%–44.18%`), and the diagnostic ladder `(c)` vs `(d)` also overlaps—so there is **no statistically separated augmentation effect** in this data.
+**Interpretation**: Source-image 95% CIs overlap across all three levels, showing **no statistically separated augmentation effect**.
 
 ---
 
@@ -155,13 +136,10 @@ Earlier we reported a pooled correlation (*r* = `-0.3276`) across Alpha and Pois
 
 **Hardware & Runtime**: Windows 11 (AMD64), `Intel64 Family 6 Model 154 Stepping 4, GenuineIntel` (12th Gen Intel Core i5, 10 physical / 12 logical cores), `7.69 GB` RAM, Python `3.12.4`, PyTorch `2.15.0+cpu`, Ultralytics `8.4.223`.
 
-**Memory Breakdown (10 ms background `psutil` sampling thread from fresh process)**:
-- **Baseline RSS**: `248.5 MB`
-- **After `YOLOWorld` load** (`1.092s`): `313.2 MB` (peak `313.2 MB`)
-- **After `FastSAM-s` load** (`0.492s`): `364.6 MB` (peak `364.6 MB`)
-- **Overall Peak RSS** (during `Detect` / CLIP text encoding): **`1,069.2 MB` (`1.04 GB`)**
+- **FAST MODE Peak RSS** (10 ms `psutil` sampler, fresh process, models loaded from `models/`, `assets/coco80_text_cache.pt`, after one warm detection, `clip_imported=False`): **`545.2 MB`**.
+- **Custom Mode (Live CLIP) Memory Breakdown** (10 ms `psutil` sampler, fresh process): Baseline `248.5 MB` → after `YOLOWorld` load `313.2 MB` (`1.092s`) → after `FastSAM-s` load `364.6 MB` (`0.492s`) → overall peak during CLIP text encoding **`1,069.2 MB` (`1.04 GB`)**.
 
-| Pipeline Stage | Mean Latency / Image (s) | Std Dev (s) | Peak Process RSS (MB) |
+| Pipeline Stage (Custom Mode Benchmark) | Mean Latency / Image (s) | Std Dev (s) | Peak Process RSS (MB) |
 | :--- | :---: | :---: | :---: |
 | **Detect (Cold `set_classes`)** | 24.279 | ±10.641 | **1,069.2** |
 | **Detect (Cached Prompts)** | **3.435** | ±2.076 | **1,069.2** |
@@ -171,14 +149,12 @@ Earlier we reported a pooled correlation (*r* = `-0.3276`) across Alpha and Pois
 
 ![CPU Latency and Peak RAM](docs/assets/exp3_latency_ram.png)
 
-**Deployment Memory Note**: Because the 10 ms-sampled peak RSS reaches **1,069.2 MB (> 1 GB)** during CLIP text encoding, the app **exceeds Streamlit Community Cloud's ~1 GB free-tier RAM ceiling** and may OOM there. It fits comfortably within **Hugging Face Spaces CPU Basic (16 GB RAM)**.
-
 ---
 
 ### Experiment 4: Domain Gap — 3-Seed `yolov8n` Evaluation on Held-Out Real COCO128
 
-- **Leakage & Background Audit**: Code assertions verified `source=32`, `real_train=25`, `real_val=25` (`115` instances), and `clean_bg=46` are **all mutually disjoint**. Unfiltered non-val COCO128 images contained `284` target-class objects that would have been unlabeled background distractors; `clean_bg` contains **`0`** target-class objects.
-- **Training Budget**: `3` seeds (`42, 123, 456`) × `5` conditions (`15` runs), `10` epochs at `imgsz=320` on CPU, total wall-clock time **`11,217.6s` (`3.12 hours`)**. (Training `30` epochs × `15` runs at `imgsz=416` on CPU was infeasible within local CPU time budget.)
+- **Leakage & Background Audit**: Code assertions verified `source=32`, `real_train=25`, `real_val=25` (`115` instances, dominated by `person`), and `clean_bg=46` are **all mutually disjoint**. Unfiltered non-val COCO128 images contained `284` target-class objects; `clean_bg` contains **`0`**. Note that the **6 ellipse-fallback cutouts (`5.5%` of cutouts)** were **not excluded** from Exp 4 synthetic sets.
+- **Undertrained Regime**: `3` seeds (`42, 123, 456`) × `5` conditions (`15` runs), `10` epochs at `imgsz=320` on CPU (`11,217.6s` = `3.12 hours`). Because this is an undertrained regime on a small split (`25` real train images, `25` val images / `115` instances), rankings may change with more training.
 
 | Condition | Synth Imgs | Real Train Imgs | Mean mAP@50 ± Std | Mean mAP@50-95 ± Std |
 | :--- | :---: | :---: | :---: | :---: |
@@ -191,9 +167,15 @@ Earlier we reported a pooled correlation (*r* = `-0.3276`) across Alpha and Pois
 ![Domain Gap Evaluation](docs/assets/exp4_domain_gap.png)
 
 **Interpretation**:
-1. **Mixed does NOT beat Real-only**: Adding 100 synthetic images to 25 real images *reduced* mean `mAP@50` from **`59.95% ± 0.42%`** to **`48.16% ± 3.60%`** (Mixed Alpha) and **`52.48% ± 1.89%`** (Mixed Poisson), while increasing seed variance.
-2. **Synthetic-only (`50.41%–52.96%`)**: With 109 cutouts from 32 source images, synthetic-only `yolov8n` trails Real-only by **7.0–9.5 percentage points**.
-3. **Alpha vs. Poisson**: Synthetic-Poisson (`52.96% ± 1.52%`) vs. Synthetic-Alpha (`50.41% ± 0.68%`) differs by `2.55` pp (slightly above combined seed std), whereas Mixed-Poisson (`52.48% ± 1.89%`) vs. Mixed-Alpha (`48.16% ± 3.60%`) overlaps within 1-sigma seed variance.
+- **Synthetic-Poisson vs. Synthetic-Alpha (`52.96%` vs. `50.41%`) is inconclusive**: with `n = 3` seeds, the sample `std` is unreliable and the `2.55` percentage point gap is within noise.
+- **Mixed < Real-only (`48.16%–52.48%` vs. `59.95%`)**: The naive-mix degradation may be due to the 4:1 synthetic-to-real ratio (`100` synthetic vs. `25` real) diluting the real data; oversampling real images or synthetic pretraining followed by real fine-tuning were **not tested**.
+
+---
+
+### What Did Not Hold Up from Earlier Versions
+- **Pooled color-bleed correlation (`r = -0.3276`)**: Confounded by blend mode; within-mode correlations are near zero (`-0.0791` Alpha, `-0.0152` Poisson).
+- **Monotone augmentation decline**: Overlaps within 95% source-image CIs (`33.08%–54.55%`, `30.97%–51.52%`, `22.89%–44.18%`).
+- **Poisson boundary-shortcut explanation**: Untested hypothesis; removed.
 
 ---
 
@@ -211,7 +193,9 @@ Earlier we reported a pooled correlation (*r* = `-0.3276`) across Alpha and Pois
 
 ---
 
-## 7. Try It
+## 7. Try It & Deployment
+
+- **Live Demo**: *[LIVE_URL_PLACEHOLDER — deploy via share.streamlit.io or Hugging Face Spaces]*
 
 ```bash
 git clone https://github.com/Saksham-19-cyber/autolabel-studio.git
@@ -222,8 +206,11 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-- **Hugging Face Spaces (Recommended)**: Streamlit Space on CPU Basic (16 GB RAM).
-- **Streamlit Community Cloud**: Peak RSS (`1,069.2 MB`) exceeds the ~1 GB free-tier limit during cold CLIP prompt encoding.
-- **Why NOT Vercel**: 250 MB serverless bundle limit, 10–60s timeouts, and no persistent model cache make PyTorch + Ultralytics + CLIP (>1 GB) infeasible.
+- **Streamlit Community Cloud**: Fast Mode peaks at **`545.2 MB` RSS** (`clip_imported=False`), whereas live CLIP Custom Mode peaks at **`1,069.2 MB`**. Note that Streamlit Community Cloud's free-tier memory limit is **not precisely documented**; Custom Mode is automatically disabled if container headroom is under `900 MB`.
+- **Hugging Face Spaces**: Recommended if you need Custom Mode (CPU Basic provides `16 GB` RAM).
+- **Why NOT Vercel**: 250 MB serverless bundle limit, 10–60s timeouts, and no persistent model cache make PyTorch + Ultralytics infeasible.
 
-Run unit tests: `pytest -v` (`7 passed`). Licensed under **AGPL-3.0** ([LICENSE](LICENSE)) to match `ultralytics`.
+### Model Checkpoints & License
+- `models/yolov8s-worldv2.pt` and `models/FastSAM-s.pt` are unmodified pretrained checkpoints from [Ultralytics assets v8.4.0](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8s-worldv2.pt), licensed under **AGPL-3.0**.
+- Run unit tests & smoke test: `pytest -v` (`7 passed`) and `bash scripts/smoke_test.sh`.
+- Repository licensed under **AGPL-3.0** ([LICENSE](LICENSE)).

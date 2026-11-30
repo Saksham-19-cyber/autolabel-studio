@@ -1,0 +1,9 @@
+[server]
+headless = true
+maxUploadSize = 25
+
+[theme]
+primaryColor = "#FF5733"
+backgroundColor = "#0E1117"
+secondaryBackgroundColor = "#1B202C"
+textColor = "#FAFAFA"

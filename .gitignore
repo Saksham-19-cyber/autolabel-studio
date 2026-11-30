@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+
+# Model weights & downloaded datasets
+*.pt
+*.pth
+*.onnx
+*.engine
+datasets/
+data/coco128/
+demo_cache/
+runs/
+ultralytics_cache/
+
+# App runtime outputs
+outputs/
+*.zip
+.streamlit/secrets.toml
+
+# Testing & caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

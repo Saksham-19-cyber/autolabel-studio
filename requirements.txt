@@ -1,0 +1,13 @@
+streamlit==1.67.0
+ultralytics==8.4.223
+torch==2.15.0
+torchvision==0.29.2
+opencv-python-headless==5.1.0.95
+numpy==2.5.4
+pandas==3.1.1
+pillow==13.0.0
+pyyaml==6.0.4
+matplotlib==3.11.2
+psutil==7.2.2
+pytest==9.2.0
+requests==2.34.2

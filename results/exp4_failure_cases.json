@@ -1,0 +1,20 @@
+{
+  "failures": [
+    {
+      "type": "harsh_edge_alpha",
+      "boundary_score": 75.25,
+      "recall": 1.0
+    },
+    {
+      "type": "poisson_color_bleed",
+      "boundary_score": 16.22,
+      "recall": 0.0
+    },
+    {
+      "type": "missed_redetection",
+      "gt_count": 1,
+      "pred_count": 0,
+      "recall": 0.0
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "hardware": {
+    "os": "Windows 11",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel",
+    "cpu_count_logical": 12,
+    "cpu_count_physical": 10,
+    "total_ram_gb": 7.69,
+    "python_version": "3.12.4",
+    "torch_version": "2.15.0+cpu",
+    "ultralytics_version": "8.4.223"
+  },
+  "model_load": {
+    "baseline_rss_mb": 283.6,
+    "yolo_world_load_s": 0.0,
+    "rss_after_yolo_world_mb": 283.6,
+    "fastsam_load_s": 0.0,
+    "rss_after_fastsam_mb": 283.6
+  },
+  "stages": [
+    {
+      "stage": "Detect (YOLO-World)",
+      "mean_latency_s": 13.206,
+      "std_latency_s": 2.108,
+      "peak_rss_mb": 438.0
+    },
+    {
+      "stage": "Segment (FastSAM-s)",
+      "mean_latency_s": 1.956,
+      "std_latency_s": 0.12,
+      "peak_rss_mb": 427.4
+    },
+    {
+      "stage": "Synthesize (Alpha)",
+      "mean_latency_s": 0.125,
+      "std_latency_s": 0.011,
+      "peak_rss_mb": 441.1
+    },
+    {
+      "stage": "Synthesize (Poisson)",
+      "mean_latency_s": 0.11,
+      "std_latency_s": 0.082,
+      "peak_rss_mb": 441.1
+    }
+  ]
+}

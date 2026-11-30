@@ -1,0 +1,4 @@
+aug_strength,num_images,total_gt_objects,redetected_objects,redetection_recall,mean_norm_area,std_norm_area,small_count,medium_count,large_count
+low,30,53,22,0.4151,0.1699,0.1647,8,20,25
+medium,30,54,19,0.3519,0.1837,0.1889,10,19,25
+high,30,54,18,0.3333,0.1759,0.1881,13,14,27

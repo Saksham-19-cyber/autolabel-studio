@@ -1,0 +1,5 @@
+stage,mean_latency_s,std_latency_s,peak_rss_mb
+Detect (YOLO-World),13.206,2.108,438.0
+Segment (FastSAM-s),1.956,0.12,427.4
+Synthesize (Alpha),0.125,0.011,441.1
+Synthesize (Poisson),0.11,0.082,441.1

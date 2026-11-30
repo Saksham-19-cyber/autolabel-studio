@@ -1,0 +1,7 @@
+blend_mode,case,prompts,num_images,total_gt_objects,redetected_objects,redetection_recall,flagged_count,flagged_fraction,mean_boundary_score,poisson_fallback_images
+alpha,food_bowls,"bowl, broccoli, orange",12,20,1,0.05,8,0.6667,51.49,0
+alpha,umbrella_person,"person, umbrella",12,16,16,1.0,7,0.5833,48.49,0
+alpha,street_bus,"horse, person",12,20,4,0.2,3,0.25,37.46,0
+poisson,food_bowls,"bowl, broccoli, orange",12,20,0,0.0,0,0.0,3.01,0
+poisson,umbrella_person,"person, umbrella",12,16,10,0.625,0,0.0,2.79,0
+poisson,street_bus,"horse, person",12,20,0,0.0,0,0.0,6.18,0

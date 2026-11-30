@@ -1,0 +1,54 @@
+{
+  "num_images": 5,
+  "prompts": [
+    "person",
+    "car",
+    "cup",
+    "chair",
+    "bowl",
+    "umbrella",
+    "giraffe",
+    "broccoli"
+  ],
+  "conf_threshold": 0.25,
+  "all_classes_matched": true,
+  "max_box_diff_px": 6.1e-05,
+  "max_conf_diff": 2.15e-06,
+  "per_image": [
+    {
+      "image": "000000000009.jpg",
+      "detections": 3,
+      "classes": [
+        "broccoli",
+        "bowl",
+        "broccoli"
+      ]
+    },
+    {
+      "image": "000000000025.jpg",
+      "detections": 2,
+      "classes": [
+        "giraffe",
+        "giraffe"
+      ]
+    },
+    {
+      "image": "000000000030.jpg",
+      "detections": 0,
+      "classes": []
+    },
+    {
+      "image": "000000000034.jpg",
+      "detections": 0,
+      "classes": []
+    },
+    {
+      "image": "000000000036.jpg",
+      "detections": 2,
+      "classes": [
+        "person",
+        "umbrella"
+      ]
+    }
+  ]
+}

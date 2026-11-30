@@ -104,6 +104,21 @@ def load_detector(weights: str = "yolov8s-worldv2.pt") -> Any:
     return model
 
 
+def ensure_classes(model: Any, prompts: list[str]) -> bool:
+    """Call ``model.set_classes(prompts)`` only when the prompt tuple changes.
+
+    Returns:
+        ``True`` if ``set_classes`` was executed, ``False`` if the cached prompt
+        embeddings on ``model`` were reused.
+    """
+    prompts_tuple = tuple(prompts)
+    if getattr(model, "_autolabel_prompts", None) == prompts_tuple:
+        return False
+    model.set_classes(list(prompts_tuple))
+    model._autolabel_prompts = prompts_tuple
+    return True
+
+
 def detect_objects(
     model: Any,
     image_rgb: np.ndarray,
@@ -130,7 +145,7 @@ def detect_objects(
     # Ultralytics expects BGR numpy arrays or PIL/RGB; passing BGR avoids channel confusion
     image_bgr = cv2.cvtColor(resized_rgb, cv2.COLOR_RGB2BGR)
 
-    model.set_classes(prompts)
+    ensure_classes(model, prompts)
     results = model.predict(
         source=image_bgr,
         conf=float(conf_threshold),

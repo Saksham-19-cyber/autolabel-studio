@@ -60,6 +60,7 @@ class PlacedObject:
     polygons: list[list[float]]
     mask_area: float
     boundary_score: float
+    interior_lab_shift: float = 0.0
     poisson_fallback: bool = False
 
 
@@ -150,6 +151,7 @@ def _transform_cutout(
     flip_h: bool,
     max_w: int,
     max_h: int,
+    max_area_frac: float = 0.08,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Apply flip, scale, and rotation to a cutout RGB + mask pair."""
     rgb = cutout.crop_rgb
@@ -160,10 +162,16 @@ def _transform_cutout(
         mask = cv2.flip(mask, 1)
 
     h, w = rgb.shape[:2]
-    # Clamp scale so transformed cutout fits within target canvas bounds
-    max_scale_w = (max_w * 0.75) / max(1, w)
-    max_scale_h = (max_h * 0.75) / max(1, h)
+    # Clamp scale so transformed cutout fits within target canvas bounds and realistic area cap
+    max_scale_w = (max_w * 0.45) / max(1, w)
+    max_scale_h = (max_h * 0.45) / max(1, h)
     eff_scale = max(0.15, min(scale, max_scale_w, max_scale_h))
+
+    canvas_area = max(1.0, float(max_w * max_h))
+    projected_area = float(w * eff_scale) * float(h * eff_scale)
+    if projected_area / canvas_area > max_area_frac:
+        eff_scale *= float(np.sqrt((max_area_frac * canvas_area) / projected_area))
+        eff_scale = max(0.10, eff_scale)
 
     new_w = max(8, int(round(w * eff_scale)))
     new_h = max(8, int(round(h * eff_scale)))
@@ -245,6 +253,25 @@ def _compute_boundary_score(canvas_rgb: np.ndarray, canvas_mask: np.ndarray) -> 
     inner_mean = canvas_rgb[inner_band].astype(np.float32).mean(axis=0)
     outer_mean = canvas_rgb[outer_band].astype(np.float32).mean(axis=0)
     return float(np.linalg.norm(inner_mean - outer_mean))
+
+
+def _compute_interior_lab_shift(
+    orig_fg_rgb: np.ndarray,
+    placed_roi_rgb: np.ndarray,
+    fg_mask: np.ndarray,
+) -> float:
+    """Measure mean per-pixel L2 shift in LAB space inside the eroded object mask."""
+    mask_u8 = (fg_mask > 0).astype(np.uint8)
+    eroded = cv2.erode(mask_u8, np.ones((3, 3), np.uint8), iterations=2) > 0
+    if not np.any(eroded):
+        eroded = mask_u8 > 0
+    if not np.any(eroded):
+        return 0.0
+
+    orig_lab = cv2.cvtColor(orig_fg_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    placed_lab = cv2.cvtColor(placed_roi_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    diff = orig_lab[eroded] - placed_lab[eroded]
+    return float(np.linalg.norm(diff, axis=1).mean())
 
 
 def _alpha_composite(
@@ -383,6 +410,9 @@ def generate_synthetic_image(
 
             yolo_box = bbox_to_yolo(tight_bbox, img_w=cw, img_h=ch)
             b_score = _compute_boundary_score(canvas, full_mask)
+            lab_shift = _compute_interior_lab_shift(
+                fg_rgb, canvas[y0 : y0 + sh, x0 : x0 + sw], fg_mask
+            )
             boundary_scores.append(b_score)
 
             placed_boxes.append(tight_bbox)
@@ -395,6 +425,7 @@ def generate_synthetic_image(
                     polygons=polygons,
                     mask_area=float(np.count_nonzero(full_mask)),
                     boundary_score=b_score,
+                    interior_lab_shift=lab_shift,
                     poisson_fallback=used_fallback,
                 )
             )
